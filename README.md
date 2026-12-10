@@ -1,50 +1,62 @@
-# HarVault — Local AST-Aware HAR Sanitizer & Diff Bench
+# HarVault — Local AST-Aware HAR Sanitizer, Diff Bench & Zero-Knowledge Vault
 
-**Built for Silicon Valley Buildathon 2026**  
-100% client-side, zero-network-egress **Anodized Signal Bench** for safely scrubbing sensitive `.har` captures and diffing staging vs. production traffic—filling the gap left when `cloudflare/har-sanitizer` was archived in June 2026.
+HarVault is a local-first HAR 1.2 sanitizer, differential regression workbench, headless CI/CD CLI (`@harvault/engine`), and optional zero-knowledge Cloud Vault for safely scrubbing and sharing HTTP Archive captures without breaking JSON syntax or leaking secrets.
 
-## Why HarVault Exists
-- **Broken regex scrubbers**: Naive string replacement over serialized HAR JSON corrupts JSON syntax when RFC 6265 double-quoted cookies are echoed inside response bodies (`Multiplex#165`), fails on cookie names with regex metacharacters (`cloudflare#49`), misses presigned query params inside JSON strings (`cloudflare#44`), and leaks secrets on partial exports (`Multiplex#181`).
-- **Paywalled / fragmented diffing**: Comparing two `.har` files by normalized route and structural JSON AST normally requires paid IDE extensions or manual CLI scripts.
+## Architecture
 
-## Core Architecture
-- **3-Pass AST Sanitization Engine (`src/engine/astSanitizer.ts`)**:
-  1. **Pass 1 (Full-Capture AST Harvest)**: Walks every HAR 1.2 + Chromium extension field (`headers`, RFC 6265 `Cookie`/`Set-Cookie`, `url`, `queryString`, `postData`, JSON/`*+json`/NDJSON/SSE/base64-text bodies, `_initiator`, `_webSocketMessages`) and assigns deterministic format-preserving pseudonyms (`<JWT_1>`, `<COOKIE_1>`, `<API_KEY_1>`) so cross-request session correlation stays intact.
-  2. **Pass 2 (Global Aho-Corasick Sweep)**: Sweeps all AST string leaves (never raw serialized JSON) with leftmost-longest overlap resolution across raw, DQUOTE-stripped, URL-encoded, and URL-decoded variants.
-  3. **Pass 3 (Parse-Parity & Residual Leak Gate)**: Verifies 100% JSON/NDJSON/SSE parse parity, Chrome DevTools numeric-type re-import compatibility, and 0 residual leaks across raw, URL-decoded, and base64-decoded views.
-- **Worker-Resident & Memory-Safe (`src/worker/har.worker.ts`)**: Transfers raw `ArrayBuffer` zero-copy into a Comlink Web Worker and exports via chunked `BlobPart[]` serialization to avoid V8 string-length limits on 50MB+ captures.
-- **Anodized Signal Bench UI**: Daylight matte hardware test bench (`Switzer` + `Azeret Mono`) featuring a live `PerformanceObserver` Airgap Sentinel (`0 B EGRESS`), `48px` **SVG Patchbay Gutter** for token correlation sightlines, **`Hold Space` Mechanical Declassification Shutter**, **Macro Butterfly Diff Timeline**, and a live **15-Case Adversarial Torture Suite** comparing `v1 Naive Regex` vs. `v2 AST Engine`.
+- **3-Pass AST Sanitization Engine (`src/engine/astSanitizer.ts`)**
+  1. **Pass 1 — Structural AST Harvest**: Walks HAR 1.2 + Chromium fields (`headers`, RFC 6265 `Cookie`/`Set-Cookie`, `url`, `queryString`, `postData`, JSON/`*+json`/NDJSON/SSE/base64-text bodies, `log.pages[].title`, `_initiator`, `_webSocketMessages`) and assigns deterministic format-preserving pseudonyms (`<JWT_1>`, `<COOKIE_1>`, `<API_KEY_1>`) so session correlation survives redaction.
+  2. **Pass 2 — Global Aho-Corasick Sweep**: Sweeps all AST string leaves (never raw serialized JSON) with leftmost-longest overlap resolution across raw, DQUOTE-stripped, URL-encoded, and URL-decoded variants.
+  3. **Pass 3 — Parse-Parity & Residual Leak Gate**: Verifies 100% JSON/NDJSON/SSE parse parity, Chrome DevTools numeric-type re-import compatibility, and 0 residual leaks across raw, URL-decoded, and base64-decoded views.
+- **Worker-Pool Execution (`src/worker/`)**: Transfers raw `ArrayBuffer` zero-copy into Comlink Web Workers, shards large captures across multiple workers, and exports via streaming `CompressionStream('gzip')` / chunked `BlobPart[]`.
+- **Differential Regression Bench (`src/engine/harDiff.ts`)**: Aligns baseline vs. candidate captures by normalized route (`:uuid`, `:id`, `:objectId`, `:prefixedId`, `:slug`) and diffs status codes, latency deltas, headers, query params, and JSON ASTs with optional volatile-key stripping.
+- **Optional Zero-Knowledge Cloud Vault (`server/vaultRoutes.ts`, `firestore.rules`)**: Firebase Auth & Firestore are loaded lazily only when opening the Vault or a shared link (`?vault=` / `?diff=`). Before anything is stored, the Express verification gate re-runs Pass 1–3 with mandatory detectors enforced and issues a tamper-evident SHA-256 + HMAC-SHA256 attestation.
+- **Headless CLI (`cli/harvault.ts`)**: Runs the exact same `@harvault/engine` in CI/CD pipelines for `.har` / `.har.gz` sanitization, `--verify-only` leak checks, and `--fail-on-regression` diffs.
 
-## Quick Start (Windows PowerShell)
+## Quick Start
 
-```powershell
+```bash
 npm install
 npm run dev
 ```
 
-Open the local URL shown by Vite, then press **`1`** to load Demo Cartridge 01 (`OAuth + Stripe Checkout Leak`), **`2`** for Demo Cartridge 02 (`Staging vs. Prod Regression Diff`), or open **TORTURE SUITE** to run all 15 adversarial cases live.
+Open `http://localhost:3000`, drop any `.har` capture onto the page, or press `1` (Demo 01: OAuth & Stripe leak) / `2` (Demo 02: Staging vs. Prod diff).
 
-## Verification Commands
+## CLI Usage
 
-```powershell
+```bash
+# Sanitize a capture to a gzipped archive using an optional org rule profile
+npm run harvault -- sanitize capture.har --profile rules.json --gzip -o capture.sanitized.har.gz
+
+# Verify an already-sanitized capture in CI (exits 2 on any leak or broken JSON)
+npm run harvault -- sanitize capture.sanitized.har.gz --verify-only
+
+# Diff staging vs. production and fail CI on status or latency regressions
+npm run harvault -- diff staging.har prod.har --fail-on-regression --max-latency-delta-ms 250 --json
+```
+
+## Verification & Build
+
+```bash
 npm run typecheck
 npm test
+npm run lint
 npm run build
 ```
 
-## Deploy to Cloudflare Pages (Free Tier)
+## Environment Variables
 
-```powershell
-npm run build
-npx wrangler pages deploy dist --project-name harvault
-```
+See `.env.example`:
+- `PORT` — HTTP server port (defaults to `3000`).
+- `HARVAULT_ATTESTATION_SECRET` — Server-only secret used for HMAC-SHA256 attestation signing (falls back to an ephemeral 256-bit CSPRNG key in dev if unset).
 
 ## Keyboard Shortcuts
-- `J` / `K` (or `↓` / `↑`): Step through requests
-- `Hold Space`: Momentary Raw Peek (Mechanical Declassification Shutter)
-- `T`: Toggle active token correlation sightline in SVG Patchbay
+
+- `J` / `K` (or `↓` / `↑`): Step through requests or diff routes
+- `Hold Space`: Momentary raw-byte peek (snaps shut on release or window blur)
+- `T`: Toggle active token correlation sightline in the Patchbay gutter
 - `/`: Focus request filter (`status:500`, `leaks:>0`, `token:JWT`)
-- `D`: Toggle Sanitize ↔ Diff Bench
-- `1` / `2`: Load Demo Cartridge 01 or 02
+- `D`: Toggle Sanitize ↔ Diff view
+- `1` / `2`: Load bundled Demo 01 or Demo 02
 - `Ctrl/Cmd + E`: Export verified sanitized `.har`
 - `Esc`: Clear active token sightline

@@ -46,17 +46,17 @@ export function TortureRunnerModal({ results, isRunning, onRun }: TortureRunnerM
       </div>
 
       <div className="torture-body">
-        <div className="bench-pane">
+        <div className="bench-pane" style={{ flex: 1 }}>
           <div className="torture-scroll">
             <table className="kv-table telemetry">
               <thead>
                 <tr>
-                  <th style={{ width: 60 }}>Case</th>
-                  <th style={{ width: 120 }}>Issue</th>
+                  <th style={{ width: 84 }}>Case</th>
+                  <th style={{ width: 132 }}>Issue</th>
                   <th>Adversarial scenario</th>
-                  <th style={{ width: 230 }}>v1 naive regex</th>
+                  <th style={{ width: 240 }}>v1 naive regex</th>
                   <th style={{ width: 170 }}>v2 HarVault AST</th>
-                  <th style={{ width: 80 }}>Time</th>
+                  <th style={{ width: 84 }}>Time</th>
                 </tr>
               </thead>
               <tbody>
@@ -69,7 +69,7 @@ export function TortureRunnerModal({ results, isRunning, onRun }: TortureRunnerM
                 ) : (
                   results.map((r) => (
                     <tr key={r.id}>
-                      <td className="cell-strong">{r.id}</td>
+                      <td className="cell-strong" style={{ whiteSpace: 'nowrap' }}>{r.id}</td>
                       <td style={{ color: 'var(--sky)', fontWeight: 600 }}>{r.issueRef}</td>
                       <td>
                         <div className="case-name">{r.name}</div>

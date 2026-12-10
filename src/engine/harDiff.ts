@@ -1,6 +1,6 @@
-import diff from 'microdiff';
 import { create as createDiffPatcher } from 'jsondiffpatch';
-import { normalizeRoute } from './routeNormalizer';
+import { decodeBase64ToUtf8 } from './parseParityGate.ts';
+import { normalizeRoute } from './routeNormalizer.ts';
 import type {
   DiffSessionSummary,
   HarDiffDetail,
@@ -9,14 +9,65 @@ import type {
   HarEntry,
   HarNameValue,
   HeaderDiffRow,
-} from './types';
+  QueryDiffRow,
+} from './types.ts';
+
+export interface DiffCounts {
+  added: number;
+  removed: number;
+  changed: number;
+}
 
 export interface DiffPair {
+  id: string;
+  entryIndexA: number | null;
+  entryIndexB: number | null;
   entryA: HarEntry | null;
   entryB: HarEntry | null;
   method: string;
   normalizedPath: string;
+  matchState: HarDiffSummaryItem['matchState'];
+  statusA: number | null;
+  statusB: number | null;
+  statusChanged: boolean;
+  timeA: number | null;
+  timeB: number | null;
+  latencyDeltaMs: number | null;
+  headerDiffs: HeaderDiffRow[];
+  headerChanges: number;
+  queryDiffs: QueryDiffRow[];
+  queryChanges: number;
+
+  // Lazily parsed & cached response bodies + cached jsondiffpatch deltas per mode
+  bodyParsed?: boolean;
+  parsedBodyA?: unknown | null;
+  parsedBodyB?: unknown | null;
+  bodyStripped?: boolean;
+  strippedBodyA?: unknown | null;
+  strippedBodyB?: unknown | null;
+  hasStrippedBodyDiff?: boolean;
+  deltaStripped?: unknown | null;
+  countsStripped?: DiffCounts;
+  hasRawBodyDiff?: boolean;
+  deltaRaw?: unknown | null;
+  countsRaw?: DiffCounts;
+
+  // Lazily parsed & cached request bodies (JSON or form-urlencoded) + cached deltas per mode
+  reqBodyParsed?: boolean;
+  parsedReqBodyA?: unknown | null;
+  parsedReqBodyB?: unknown | null;
+  reqBodyStripped?: boolean;
+  strippedReqBodyA?: unknown | null;
+  strippedReqBodyB?: unknown | null;
+  hasStrippedReqDiff?: boolean;
+  reqDeltaStripped?: unknown | null;
+  reqCountsStripped?: DiffCounts;
+  hasRawReqDiff?: boolean;
+  reqDeltaRaw?: unknown | null;
+  reqCountsRaw?: DiffCounts;
 }
+
+const ZERO_COUNTS: DiffCounts = { added: 0, removed: 0, changed: 0 };
 
 const VOLATILE_KEYS = new Set([
   'timestamp',
@@ -66,27 +117,99 @@ export function stripVolatileFields<T>(value: T): T {
   return out as T;
 }
 
-function decodeBase64Utf8(base64: string): string {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new TextDecoder('utf-8').decode(bytes);
+function isObjectOrArray(
+  val: unknown,
+): val is Record<string, unknown> | unknown[] {
+  return val !== null && typeof val === 'object';
 }
 
-function parseEntryJsonBody(entry: HarEntry | null): unknown | null {
+/**
+ * Counts added, removed, and changed leaf edits directly from a jsondiffpatch
+ * delta tree so summary badges stay 100% consistent with the rendered delta.
+ */
+export function countJsondiffpatchDelta(delta: unknown): DiffCounts {
+  if (delta === undefined || delta === null) {
+    return { added: 0, removed: 0, changed: 0 };
+  }
+
+  let added = 0;
+  let removed = 0;
+  let changed = 0;
+
+  const walk = (node: unknown) => {
+    if (node === undefined || node === null) return;
+    if (Array.isArray(node)) {
+      if (node.length === 1) {
+        added++;
+      } else if (node.length === 2) {
+        changed++;
+      } else if (node.length === 3) {
+        if (node[1] === 0 && node[2] === 0) {
+          removed++;
+        } else {
+          // Text diff (code 2) or array move (code 3)
+          changed++;
+        }
+      }
+      return;
+    }
+    if (typeof node === 'object') {
+      const obj = node as Record<string, unknown>;
+      for (const key of Object.keys(obj)) {
+        if (key === '_t') continue;
+        walk(obj[key]);
+      }
+    }
+  };
+
+  walk(delta);
+  return { added, removed, changed };
+}
+
+function countWholeBodyFallback(body: unknown): number {
+  if (!isObjectOrArray(body)) return 1;
+  return Math.max(1, Array.isArray(body) ? body.length : Object.keys(body).length);
+}
+
+function computeDeltaAndCounts(
+  valA: unknown | null,
+  valB: unknown | null,
+): { delta: unknown | null; counts: DiffCounts } {
+  if (valA === null && valB === null) {
+    return { delta: null, counts: ZERO_COUNTS };
+  }
+  if (valA === null && valB !== null) {
+    const delta = diffPatcher.diff(undefined, valB) ?? [valB];
+    return {
+      delta,
+      counts: { added: countWholeBodyFallback(valB), removed: 0, changed: 0 },
+    };
+  }
+  if (valA !== null && valB === null) {
+    const delta = diffPatcher.diff(valA, undefined) ?? [valA, 0, 0];
+    return {
+      delta,
+      counts: { added: 0, removed: countWholeBodyFallback(valA), changed: 0 },
+    };
+  }
+
+  const delta = diffPatcher.diff(valA, valB) ?? null;
+  if (delta === null) {
+    return { delta: null, counts: ZERO_COUNTS };
+  }
+  return { delta, counts: countJsondiffpatchDelta(delta) };
+}
+
+function parseEntryResponseJsonBody(entry: HarEntry | null): unknown | null {
   if (!entry) return null;
   const content = entry.response?.content;
   if (!content?.text) return null;
 
   let rawText = content.text;
   if (content.encoding?.toLowerCase() === 'base64') {
-    try {
-      rawText = decodeBase64Utf8(rawText);
-    } catch {
-      return null;
-    }
+    const decoded = decodeBase64ToUtf8(rawText);
+    if (decoded === null) return null;
+    rawText = decoded;
   }
 
   try {
@@ -94,6 +217,225 @@ function parseEntryJsonBody(entry: HarEntry | null): unknown | null {
   } catch {
     return null;
   }
+}
+
+function parseEntryRequestBody(entry: HarEntry | null): unknown | null {
+  if (!entry) return null;
+  const postData = entry.request?.postData;
+  if (!postData) return null;
+
+  const mime = (postData.mimeType ?? '').toLowerCase();
+  if (postData.text) {
+    try {
+      return JSON.parse(postData.text);
+    } catch {
+      if (mime.includes('application/x-www-form-urlencoded')) {
+        const params = new URLSearchParams(postData.text);
+        const out: Record<string, string> = {};
+        let hasAny = false;
+        for (const [k, v] of params.entries()) {
+          out[k] = v;
+          hasAny = true;
+        }
+        return hasAny ? out : null;
+      }
+      return null;
+    }
+  }
+
+  if (postData.params && postData.params.length > 0) {
+    const out: Record<string, string> = {};
+    for (const p of postData.params) {
+      out[p.name] = p.value ?? '';
+    }
+    return out;
+  }
+
+  return null;
+}
+
+function hasIdenticalResponseContent(
+  entryA: HarEntry | null,
+  entryB: HarEntry | null,
+): boolean {
+  const cA = entryA?.response?.content;
+  const cB = entryB?.response?.content;
+  const textA = cA?.text ?? null;
+  const textB = cB?.text ?? null;
+  if (textA === null && textB === null) return true;
+  if (textA === null || textB === null) return false;
+  return (
+    textA === textB &&
+    (cA?.encoding?.toLowerCase() ?? '') === (cB?.encoding?.toLowerCase() ?? '')
+  );
+}
+
+function hasIdenticalRequestBody(
+  entryA: HarEntry | null,
+  entryB: HarEntry | null,
+): boolean {
+  const pA = entryA?.request?.postData;
+  const pB = entryB?.request?.postData;
+  const textA = pA?.text ?? null;
+  const textB = pB?.text ?? null;
+  const paramsA = pA?.params;
+  const paramsB = pB?.params;
+
+  if (textA === null && textB === null && !paramsA?.length && !paramsB?.length) {
+    return true;
+  }
+  if (textA !== null && textB !== null && textA === textB && !paramsA?.length && !paramsB?.length) {
+    return true;
+  }
+  return false;
+}
+
+function ensureParsedBodies(pair: DiffPair): { bodyA: unknown | null; bodyB: unknown | null } {
+  if (!pair.bodyParsed) {
+    pair.parsedBodyA = parseEntryResponseJsonBody(pair.entryA);
+    pair.parsedBodyB = parseEntryResponseJsonBody(pair.entryB);
+    pair.bodyParsed = true;
+  }
+  return {
+    bodyA: pair.parsedBodyA ?? null,
+    bodyB: pair.parsedBodyB ?? null,
+  };
+}
+
+function getEffectiveBodies(
+  pair: DiffPair,
+  ignoreVolatile: boolean,
+): { bodyA: unknown | null; bodyB: unknown | null } {
+  const { bodyA, bodyB } = ensureParsedBodies(pair);
+  if (!ignoreVolatile) {
+    return { bodyA, bodyB };
+  }
+  if (!pair.bodyStripped) {
+    pair.strippedBodyA = stripVolatileFields(bodyA);
+    pair.strippedBodyB = stripVolatileFields(bodyB);
+    pair.bodyStripped = true;
+  }
+  return {
+    bodyA: pair.strippedBodyA ?? null,
+    bodyB: pair.strippedBodyB ?? null,
+  };
+}
+
+function getResponseBodyDiffCached(
+  pair: DiffPair,
+  ignoreVolatile: boolean,
+): { delta: unknown | null; counts: DiffCounts } {
+  if (ignoreVolatile && pair.hasStrippedBodyDiff) {
+    return {
+      delta: pair.deltaStripped ?? null,
+      counts: pair.countsStripped ?? ZERO_COUNTS,
+    };
+  }
+  if (!ignoreVolatile && pair.hasRawBodyDiff) {
+    return {
+      delta: pair.deltaRaw ?? null,
+      counts: pair.countsRaw ?? ZERO_COUNTS,
+    };
+  }
+
+  // Lazy fast-path: identical raw response text needs zero JSON parsing or diffing
+  if (hasIdenticalResponseContent(pair.entryA, pair.entryB)) {
+    pair.hasStrippedBodyDiff = true;
+    pair.deltaStripped = null;
+    pair.countsStripped = ZERO_COUNTS;
+    pair.hasRawBodyDiff = true;
+    pair.deltaRaw = null;
+    pair.countsRaw = ZERO_COUNTS;
+    return { delta: null, counts: ZERO_COUNTS };
+  }
+
+  const { bodyA, bodyB } = getEffectiveBodies(pair, ignoreVolatile);
+  const res = computeDeltaAndCounts(bodyA, bodyB);
+  if (ignoreVolatile) {
+    pair.hasStrippedBodyDiff = true;
+    pair.deltaStripped = res.delta;
+    pair.countsStripped = res.counts;
+  } else {
+    pair.hasRawBodyDiff = true;
+    pair.deltaRaw = res.delta;
+    pair.countsRaw = res.counts;
+  }
+  return res;
+}
+
+function ensureParsedRequestBodies(pair: DiffPair): {
+  reqA: unknown | null;
+  reqB: unknown | null;
+} {
+  if (!pair.reqBodyParsed) {
+    pair.parsedReqBodyA = parseEntryRequestBody(pair.entryA);
+    pair.parsedReqBodyB = parseEntryRequestBody(pair.entryB);
+    pair.reqBodyParsed = true;
+  }
+  return {
+    reqA: pair.parsedReqBodyA ?? null,
+    reqB: pair.parsedReqBodyB ?? null,
+  };
+}
+
+function getEffectiveRequestBodies(
+  pair: DiffPair,
+  ignoreVolatile: boolean,
+): { reqA: unknown | null; reqB: unknown | null } {
+  const { reqA, reqB } = ensureParsedRequestBodies(pair);
+  if (!ignoreVolatile) {
+    return { reqA, reqB };
+  }
+  if (!pair.reqBodyStripped) {
+    pair.strippedReqBodyA = stripVolatileFields(reqA);
+    pair.strippedReqBodyB = stripVolatileFields(reqB);
+    pair.reqBodyStripped = true;
+  }
+  return {
+    reqA: pair.strippedReqBodyA ?? null,
+    reqB: pair.strippedReqBodyB ?? null,
+  };
+}
+
+function getRequestBodyDiffCached(
+  pair: DiffPair,
+  ignoreVolatile: boolean,
+): { delta: unknown | null; counts: DiffCounts } {
+  if (ignoreVolatile && pair.hasStrippedReqDiff) {
+    return {
+      delta: pair.reqDeltaStripped ?? null,
+      counts: pair.reqCountsStripped ?? ZERO_COUNTS,
+    };
+  }
+  if (!ignoreVolatile && pair.hasRawReqDiff) {
+    return {
+      delta: pair.reqDeltaRaw ?? null,
+      counts: pair.reqCountsRaw ?? ZERO_COUNTS,
+    };
+  }
+
+  if (hasIdenticalRequestBody(pair.entryA, pair.entryB)) {
+    pair.hasStrippedReqDiff = true;
+    pair.reqDeltaStripped = null;
+    pair.reqCountsStripped = ZERO_COUNTS;
+    pair.hasRawReqDiff = true;
+    pair.reqDeltaRaw = null;
+    pair.reqCountsRaw = ZERO_COUNTS;
+    return { delta: null, counts: ZERO_COUNTS };
+  }
+
+  const { reqA, reqB } = getEffectiveRequestBodies(pair, ignoreVolatile);
+  const res = computeDeltaAndCounts(reqA, reqB);
+  if (ignoreVolatile) {
+    pair.hasStrippedReqDiff = true;
+    pair.reqDeltaStripped = res.delta;
+    pair.reqCountsStripped = res.counts;
+  } else {
+    pair.hasRawReqDiff = true;
+    pair.reqDeltaRaw = res.delta;
+    pair.reqCountsRaw = res.counts;
+  }
+  return res;
 }
 
 function collectHeaderMap(
@@ -165,52 +507,55 @@ function diffHeaders(
   return rows;
 }
 
-function isObjectOrArray(
-  val: unknown,
-): val is Record<string, unknown> | unknown[] {
-  return val !== null && typeof val === 'object';
+function collectQueryMap(entry: HarEntry | null): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!entry) return map;
+  if (entry.request.queryString && entry.request.queryString.length > 0) {
+    for (const q of entry.request.queryString) {
+      map.set(q.name, q.value);
+    }
+    return map;
+  }
+  try {
+    const parsed = new URL(entry.request.url);
+    for (const [k, v] of parsed.searchParams.entries()) {
+      map.set(k, v);
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return map;
 }
 
-function countBodyDiffs(
-  bodyA: unknown | null,
-  bodyB: unknown | null,
-): { added: number; removed: number; changed: number } {
-  if (bodyA === null && bodyB === null) {
-    return { added: 0, removed: 0, changed: 0 };
-  }
-  if (bodyA === null && bodyB !== null) {
-    const count = isObjectOrArray(bodyB)
-      ? Array.isArray(bodyB)
-        ? bodyB.length
-        : Object.keys(bodyB).length
-      : 1;
-    return { added: Math.max(1, count), removed: 0, changed: 0 };
-  }
-  if (bodyA !== null && bodyB === null) {
-    const count = isObjectOrArray(bodyA)
-      ? Array.isArray(bodyA)
-        ? bodyA.length
-        : Object.keys(bodyA).length
-      : 1;
-    return { added: 0, removed: Math.max(1, count), changed: 0 };
-  }
+function diffQueryParams(
+  entryA: HarEntry | null,
+  entryB: HarEntry | null,
+): QueryDiffRow[] {
+  const mapA = collectQueryMap(entryA);
+  const mapB = collectQueryMap(entryB);
+  if (mapA.size === 0 && mapB.size === 0) return [];
+  const allKeys = new Set([...mapA.keys(), ...mapB.keys()]);
+  const rows: QueryDiffRow[] = [];
 
-  if (isObjectOrArray(bodyA) && isObjectOrArray(bodyB)) {
-    const diffs = diff(bodyA, bodyB);
-    let added = 0;
-    let removed = 0;
-    let changed = 0;
-    for (const d of diffs) {
-      if (d.type === 'CREATE') added++;
-      else if (d.type === 'REMOVE') removed++;
-      else if (d.type === 'CHANGE') changed++;
+  for (const key of allKeys) {
+    const hasA = mapA.has(key);
+    const hasB = mapB.has(key);
+    const valA = mapA.get(key);
+    const valB = mapB.get(key);
+    if (hasA && !hasB) {
+      rows.push({ name: key, valueA: valA, state: 'removed' });
+    } else if (!hasA && hasB) {
+      rows.push({ name: key, valueB: valB, state: 'added' });
+    } else if (hasA && hasB) {
+      rows.push({
+        name: key,
+        valueA: valA,
+        valueB: valB,
+        state: valA === valB ? 'unchanged' : 'changed',
+      });
     }
-    return { added, removed, changed };
   }
-
-  return bodyA === bodyB
-    ? { added: 0, removed: 0, changed: 0 }
-    : { added: 0, removed: 0, changed: 1 };
+  return rows;
 }
 
 interface IndexedEntry {
@@ -218,6 +563,36 @@ interface IndexedEntry {
   entry: HarEntry;
   method: string;
   normalizedPath: string;
+}
+
+function buildSummaryItemFromPair(
+  pair: DiffPair,
+  ignoreVolatile: boolean,
+): HarDiffSummaryItem {
+  const { counts: bodyCounts } = getResponseBodyDiffCached(pair, ignoreVolatile);
+  const { counts: reqCounts } = getRequestBodyDiffCached(pair, ignoreVolatile);
+  const requestBodyChanges = reqCounts.added + reqCounts.removed + reqCounts.changed;
+
+  return {
+    id: pair.id,
+    method: pair.method,
+    normalizedPath: pair.normalizedPath,
+    matchState: pair.matchState,
+    entryIndexA: pair.entryIndexA,
+    entryIndexB: pair.entryIndexB,
+    statusA: pair.statusA,
+    statusB: pair.statusB,
+    statusChanged: pair.statusChanged,
+    timeA: pair.timeA,
+    timeB: pair.timeB,
+    latencyDeltaMs: pair.latencyDeltaMs,
+    headerChanges: pair.headerChanges,
+    queryChanges: pair.queryChanges,
+    requestBodyChanges,
+    bodyAdded: bodyCounts.added,
+    bodyRemoved: bodyCounts.removed,
+    bodyChanged: bodyCounts.changed,
+  };
 }
 
 export function computeHarDiff(
@@ -251,9 +626,12 @@ export function computeHarDiff(
     const { normalizedPath } = normalizeRoute(entry.request.url);
     const key = `${method} ${normalizedPath}`;
     registerKey(key);
-    const list = bucketsA.get(key) ?? [];
+    let list = bucketsA.get(key);
+    if (!list) {
+      list = [];
+      bucketsA.set(key, list);
+    }
     list.push({ index, entry, method, normalizedPath });
-    bucketsA.set(key, list);
   });
 
   entriesB.forEach((entry, index) => {
@@ -261,9 +639,12 @@ export function computeHarDiff(
     const { normalizedPath } = normalizeRoute(entry.request.url);
     const key = `${method} ${normalizedPath}`;
     registerKey(key);
-    const list = bucketsB.get(key) ?? [];
+    let list = bucketsB.get(key);
+    if (!list) {
+      list = [];
+      bucketsB.set(key, list);
+    }
     list.push({ index, entry, method, normalizedPath });
-    bucketsB.set(key, list);
   });
 
   const pairMap = new Map<string, DiffPair>();
@@ -313,39 +694,34 @@ export function computeHarDiff(
         (r) => r.state !== 'unchanged',
       ).length;
 
-      let bodyA = parseEntryJsonBody(entryA);
-      let bodyB = parseEntryJsonBody(entryB);
-      if (ignoreVolatile) {
-        bodyA = stripVolatileFields(bodyA);
-        bodyB = stripVolatileFields(bodyB);
-      }
-      const bodyCounts = countBodyDiffs(bodyA, bodyB);
+      const queryRows = diffQueryParams(entryA, entryB);
+      const queryChanges = queryRows.filter(
+        (r) => r.state !== 'unchanged',
+      ).length;
 
-      pairMap.set(id, {
+      const pair: DiffPair = {
+        id,
+        entryIndexA: itemA ? itemA.index : null,
+        entryIndexB: itemB ? itemB.index : null,
         entryA,
         entryB,
         method: ref.method,
         normalizedPath: ref.normalizedPath,
-      });
-
-      items.push({
-        id,
-        method: ref.method,
-        normalizedPath: ref.normalizedPath,
         matchState,
-        entryIndexA: itemA ? itemA.index : null,
-        entryIndexB: itemB ? itemB.index : null,
         statusA,
         statusB,
         statusChanged,
         timeA,
         timeB,
         latencyDeltaMs,
+        headerDiffs: headerRows,
         headerChanges,
-        bodyAdded: bodyCounts.added,
-        bodyRemoved: bodyCounts.removed,
-        bodyChanged: bodyCounts.changed,
-      });
+        queryDiffs: queryRows,
+        queryChanges,
+      };
+
+      pairMap.set(id, pair);
+      items.push(buildSummaryItemFromPair(pair, ignoreVolatile));
     }
   }
 
@@ -364,37 +740,65 @@ export function computeHarDiff(
   };
 }
 
+/**
+ * Fast volatile-toggle recomputation reusing already-aligned pairs,
+ * cached header/query diffs, and cached per-mode jsondiffpatch deltas.
+ */
+export function recomputeDiffFromPairs(
+  pairMap: Map<string, DiffPair>,
+  meta: {
+    fileNameA: string;
+    fileNameB: string;
+    totalA: number;
+    totalB: number;
+    matchedCount: number;
+    statusRegressions: number;
+  },
+  ignoreVolatile: boolean,
+): DiffSessionSummary {
+  const startedAt = performance.now();
+  const items: HarDiffSummaryItem[] = [];
+  for (const pair of pairMap.values()) {
+    items.push(buildSummaryItemFromPair(pair, ignoreVolatile));
+  }
+  return {
+    ...meta,
+    items,
+    processingMs: Math.round((performance.now() - startedAt) * 100) / 100,
+  };
+}
+
 export function computeDiffDetail(
   id: string,
   pairMap: Map<string, DiffPair>,
   ignoreVolatile = true,
+  leanTransfer = false,
 ): HarDiffDetail {
   const pair = pairMap.get(id);
   if (!pair) {
     throw new Error(`Diff item not found: ${id}`);
   }
 
-  const headerDiffs = diffHeaders(pair.entryA, pair.entryB);
-  let bodyA = parseEntryJsonBody(pair.entryA);
-  let bodyB = parseEntryJsonBody(pair.entryB);
+  const { delta } = getResponseBodyDiffCached(pair, ignoreVolatile);
+  const { delta: requestBodyDelta } = getRequestBodyDiffCached(pair, ignoreVolatile);
 
-  if (ignoreVolatile) {
-    bodyA = stripVolatileFields(bodyA);
-    bodyB = stripVolatileFields(bodyB);
+  let bodyA: unknown | null = null;
+  let bodyB: unknown | null = null;
+  if (!leanTransfer) {
+    const eff = getEffectiveBodies(pair, ignoreVolatile);
+    bodyA = eff.bodyA;
+    bodyB = eff.bodyB;
   }
-
-  const delta =
-    bodyA !== null || bodyB !== null
-      ? (diffPatcher.diff(bodyA, bodyB) ?? null)
-      : null;
 
   return {
     id,
     method: pair.method,
     normalizedPath: pair.normalizedPath,
-    entryA: pair.entryA,
-    entryB: pair.entryB,
-    headerDiffs,
+    entryA: leanTransfer ? null : pair.entryA,
+    entryB: leanTransfer ? null : pair.entryB,
+    headerDiffs: pair.headerDiffs,
+    queryDiffs: pair.queryDiffs,
+    requestBodyDelta,
     bodyDelta: delta,
     bodyA,
     bodyB,

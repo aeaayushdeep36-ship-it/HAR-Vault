@@ -137,6 +137,8 @@ export interface SanitizeOptions {
   enabledCategories: Record<SecretCategory, boolean>;
   customHeaderNames: string[];
   disabledTokens: string[];
+  customRegexPatterns?: string[];
+  allowlistValues?: string[];
 }
 
 export const DEFAULT_SANITIZE_OPTIONS: SanitizeOptions = {
@@ -155,6 +157,8 @@ export const DEFAULT_SANITIZE_OPTIONS: SanitizeOptions = {
   },
   customHeaderNames: [],
   disabledTokens: [],
+  customRegexPatterns: [],
+  allowlistValues: [],
 };
 
 export interface SecretLedgerEntry {
@@ -219,11 +223,19 @@ export interface EntrySummary {
   tokens: string[];
 }
 
+export interface WorkerProgress {
+  stage: string;
+  percent: number;
+}
+
 export interface EntryDetail {
   index: number;
   raw: HarEntry;
   sanitized: HarEntry;
   spans: RedactionSpan[];
+  formattedSanitizedBody?: string;
+  bodyTruncated?: boolean;
+  fullBodyChars?: number;
 }
 
 export interface SanitizeSessionSummary {
@@ -249,12 +261,21 @@ export interface HarDiffSummaryItem {
   timeB: number | null;
   latencyDeltaMs: number | null;
   headerChanges: number;
+  queryChanges?: number;
+  requestBodyChanges?: number;
   bodyAdded: number;
   bodyRemoved: number;
   bodyChanged: number;
 }
 
 export interface HeaderDiffRow {
+  name: string;
+  valueA?: string;
+  valueB?: string;
+  state: 'added' | 'removed' | 'changed' | 'unchanged';
+}
+
+export interface QueryDiffRow {
   name: string;
   valueA?: string;
   valueB?: string;
@@ -268,6 +289,8 @@ export interface HarDiffDetail {
   entryA: HarEntry | null;
   entryB: HarEntry | null;
   headerDiffs: HeaderDiffRow[];
+  queryDiffs?: QueryDiffRow[];
+  requestBodyDelta?: unknown | null;
   bodyDelta: unknown | null;
   bodyA: unknown | null;
   bodyB: unknown | null;
@@ -299,24 +322,152 @@ export interface TortureCaseResult {
   durationMs: number;
 }
 
+export interface FormattedEntryBodyResult {
+  text: string;
+  truncated: boolean;
+  totalChars: number;
+}
+
+export interface ShardDiscoveryRecord {
+  raw: string;
+  category: SecretCategory;
+  firstSeenField: string;
+  firstEntryIndex: number;
+}
+
+export interface ShardSeedSecret {
+  raw: string;
+  token: string;
+  category: SecretCategory;
+  firstSeenField: string;
+}
+
+export interface ShardSeedSpec {
+  seededSecrets: ShardSeedSecret[];
+  sweepDict: Record<string, string>;
+}
+
+export interface ShardApplyResult {
+  startIndex: number;
+  sanitizedEntries: HarEntry[];
+  spansByEntryEntries: Array<[number, RedactionSpan[]]>;
+  tokenStats: Array<{ token: string; occurrences: number; entryIndices: number[] }>;
+  totalJsonBodies: number;
+  validBefore: number;
+  validAfter: number;
+  brokenEntries: Array<{ entryIndex: number; location: string; error: string }>;
+  residualLeaks: Array<{
+    entryIndex: number;
+    location: string;
+    matchedToken: string;
+    encoding: 'raw' | 'url-decoded' | 'base64-decoded';
+  }>;
+}
+
+export interface DecodedShardPlan {
+  entryCount: number;
+  primaryEndIndex: number;
+  helperSlices: Array<{ startIndex: number; entries: HarEntry[] }>;
+}
+
 export interface HarWorkerApi {
   ingestAndSanitize(
     buffer: ArrayBuffer,
     fileName: string,
-    options?: Partial<SanitizeOptions>
+    options?: Partial<SanitizeOptions>,
+    onProgress?: (progress: WorkerProgress) => void
   ): Promise<SanitizeSessionSummary>;
-  reSanitize(options: Partial<SanitizeOptions>): Promise<SanitizeSessionSummary>;
-  getEntryDetail(index: number): Promise<EntryDetail>;
-  exportSanitizedHar(pretty?: boolean): Promise<Blob>;
+  reSanitize(
+    options: Partial<SanitizeOptions>,
+    onProgress?: (progress: WorkerProgress) => void
+  ): Promise<SanitizeSessionSummary>;
+  decodeForShardedSanitize(
+    buffer: ArrayBuffer,
+    fileName: string,
+    workerCount: number,
+    shardThreshold: number
+  ): Promise<DecodedShardPlan>;
+  prepareReSanitizeShardPlan(
+    workerCount: number,
+    shardThreshold: number
+  ): Promise<DecodedShardPlan>;
+  runPrimaryShardPass1(
+    endIndex: number,
+    options?: Partial<SanitizeOptions>
+  ): Promise<ShardDiscoveryRecord[]>;
+  runHelperShardPass1(
+    entries: HarEntry[],
+    startIndex: number,
+    options?: Partial<SanitizeOptions>
+  ): Promise<ShardDiscoveryRecord[]>;
+  buildShardSeedSpec(
+    shardDiscoveries: ShardDiscoveryRecord[][],
+    options?: Partial<SanitizeOptions>
+  ): Promise<ShardSeedSpec>;
+  runPrimaryShardPass2(
+    endIndex: number,
+    seedSpec: ShardSeedSpec,
+    options?: Partial<SanitizeOptions>
+  ): Promise<ShardApplyResult>;
+  runHelperShardPass2(
+    seedSpec: ShardSeedSpec,
+    options?: Partial<SanitizeOptions>
+  ): Promise<ShardApplyResult>;
+  assembleShardedSession(
+    seedSpec: ShardSeedSpec,
+    shardResults: ShardApplyResult[],
+    options: Partial<SanitizeOptions> | undefined,
+    elapsedMs: number
+  ): Promise<SanitizeSessionSummary>;
+  getEntryDetail(index: number, includeFullBody?: boolean): Promise<EntryDetail>;
+  getFormattedEntryBody(
+    index: number,
+    raw: boolean,
+    includeFullBody?: boolean
+  ): Promise<FormattedEntryBodyResult>;
+  exportSanitizedHar(pretty?: boolean, compressGzip?: boolean): Promise<Blob>;
+  sanitizeBufferForDiff(
+    buffer: ArrayBuffer,
+    useSanitized: boolean,
+    options?: Partial<SanitizeOptions>
+  ): Promise<HarDocument>;
+  prepareDiffBaseline(
+    bufferA: ArrayBuffer,
+    useSanitized: boolean,
+    options?: Partial<SanitizeOptions>,
+    onProgress?: (progress: WorkerProgress) => void
+  ): Promise<{ entryCount: number }>;
+  sanitizeBufferAndPostToPort(
+    bufferB: ArrayBuffer,
+    useSanitized: boolean,
+    options: Partial<SanitizeOptions> | undefined,
+    port: MessagePort
+  ): Promise<void>;
+  completeDiffFromPort(
+    fileNameA: string,
+    fileNameB: string,
+    ignoreVolatile: boolean,
+    port: MessagePort
+  ): Promise<DiffSessionSummary>;
   ingestDiff(
     bufferA: ArrayBuffer,
     fileNameA: string,
     bufferB: ArrayBuffer,
     fileNameB: string,
     useSanitized?: boolean,
+    ignoreVolatile?: boolean,
+    options?: Partial<SanitizeOptions>,
+    onProgress?: (progress: WorkerProgress) => void
+  ): Promise<DiffSessionSummary>;
+  ingestPreSanitizedDiff(
+    docA: HarDocument,
+    fileNameA: string,
+    docB: HarDocument,
+    fileNameB: string,
     ignoreVolatile?: boolean
   ): Promise<DiffSessionSummary>;
   reDiff(ignoreVolatile: boolean): Promise<DiffSessionSummary>;
   getDiffDetail(itemId: string, ignoreVolatile?: boolean): Promise<HarDiffDetail>;
   runTortureSuite(): Promise<TortureCaseResult[]>;
+  clearSession(): Promise<void>;
 }

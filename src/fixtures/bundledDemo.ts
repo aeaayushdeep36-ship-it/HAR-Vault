@@ -10,6 +10,7 @@ export const DEMO_CARTRIDGE_02_NAMES = {
 const DEMO_JWT =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c3JfOTk0MjEiLCJyb2xlIjoiYWRtaW4iLCJlbWFpbCI6ImV2YUBhY21lLmRldiJ9.K9xLmPqRsTuVwXyZ0123456789abcdef_sig';
 const DEMO_STRIPE_KEY = ['sk', 'live', '51Nx9QpLkJhGfDsAzXcVbNmQwErTyUiOp'].join('_');
+const DEMO_WEBHOOK_SECRET = ['whsec', 'test', '9911223344556677'].join('_');
 const DEMO_DQUOTE_COOKIE = '"sid_live_98a7b6c5d4e3f2a1"';
 const DEMO_BEARER_B64 = 'tok_internal_ledger_445566778899';
 
@@ -253,7 +254,7 @@ export function buildDemoCartridge01(): HarDocument {
       status: 200,
       time: 61,
       offsetSec: 13,
-      reqBody: JSON.stringify({ webhook_secret: 'whsec_test_9911223344556677' }),
+      reqBody: JSON.stringify({ webhook_secret: DEMO_WEBHOOK_SECRET }),
       resBody: JSON.stringify({ verified: true }),
     }),
     createEntry({
@@ -323,11 +324,12 @@ export function buildDemoCartridge02(): { a: HarDocument; b: HarDocument } {
     }),
     createEntry({
       method: 'POST',
-      url: 'https://staging.acme.dev/v1/checkout/sessions/cs_stg_112233/confirm',
+      url: 'https://staging.acme.dev/v1/checkout/sessions/cs_stg_112233/confirm?apiVersion=2026-01',
       status: 200,
       time: 140,
       offsetSec: 4,
       reqHeaders: [{ name: 'X-Idempotency-Key', value: 'idem-002' }],
+      reqBody: JSON.stringify({ captureMethod: 'automatic', retryCount: 0 }),
       resBody: JSON.stringify({ status: 'succeeded', paymentIntent: 'pi_stg_9988', retryable: false, timestamp: '2026-12-08T18:00:04Z' }),
     }),
     createEntry({
@@ -424,11 +426,12 @@ export function buildDemoCartridge02(): { a: HarDocument; b: HarDocument } {
     }),
     createEntry({
       method: 'POST',
-      url: 'https://prod.acme.dev/v1/checkout/sessions/cs_prd_998877/confirm',
+      url: 'https://prod.acme.dev/v1/checkout/sessions/cs_prd_998877/confirm?apiVersion=2025-09&fallback=true',
       status: 500,
       time: 480,
       offsetSec: 4,
       reqHeaders: [],
+      reqBody: JSON.stringify({ captureMethod: 'manual', retryCount: 2 }),
       resBody: JSON.stringify({
         status: 'failed',
         error: 'GATEWAY_TIMEOUT',

@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "VaultSnapshot": {
+      "title": "VaultSnapshot",
+      "description": "Server-verified, Pass-3-clean sanitized HAR snapshot stored for shareable team bug reports.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "entryCount": {
+          "type": "integer"
+        },
+        "totalSecretsRedacted": {
+          "type": "integer"
+        },
+        "uniqueSecrets": {
+          "type": "integer"
+        },
+        "parseParityPercent": {
+          "type": "number"
+        },
+        "residualLeaks": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "attestation": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "shared"],
+          "maxLength": 16
+        },
+        "shareNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "sanitizedEntriesPreview": {
+          "type": "array",
+          "description": "Bounded preview (max 100) of sanitized entry summary maps"
+        },
+        "ledgerSummary": {
+          "type": "array",
+          "description": "Bounded summary (max 50) of redacted token categories and hit counts"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerName",
+        "fileName",
+        "entryCount",
+        "totalSecretsRedacted",
+        "uniqueSecrets",
+        "parseParityPercent",
+        "residualLeaks",
+        "sha256",
+        "attestation",
+        "visibility",
+        "shareNote",
+        "sanitizedEntriesPreview",
+        "ledgerSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiffReport": {
+      "title": "DiffReport",
+      "description": "Server-verified differential HAR regression report and history record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "fileNameA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "fileNameB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "matchedCount": {
+          "type": "integer"
+        },
+        "onlyACount": {
+          "type": "integer"
+        },
+        "onlyBCount": {
+          "type": "integer"
+        },
+        "statusRegressions": {
+          "type": "integer"
+        },
+        "volatileIgnored": {
+          "type": "boolean"
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "attestation": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "shared"],
+          "maxLength": 16
+        },
+        "releaseTag": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "itemsPreview": {
+          "type": "array",
+          "description": "Bounded preview (max 100) of normalized route diff summary maps"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerName",
+        "fileNameA",
+        "fileNameB",
+        "matchedCount",
+        "onlyACount",
+        "onlyBCount",
+        "statusRegressions",
+        "volatileIgnored",
+        "sha256",
+        "attestation",
+        "visibility",
+        "releaseTag",
+        "itemsPreview",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RuleProfile": {
+      "title": "RuleProfile",
+      "description": "Synced organization or personal redaction rule profile applied locally in the browser sanitizer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "orgTag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fullJwtRedaction": {
+          "type": "boolean"
+        },
+        "entropyThreshold": {
+          "type": "number"
+        },
+        "customHeaderNames": {
+          "type": "array",
+          "description": "Up to 30 custom sensitive header names"
+        },
+        "customRegexPatterns": {
+          "type": "array",
+          "description": "Up to 20 custom regex pattern strings"
+        },
+        "allowlistValues": {
+          "type": "array",
+          "description": "Up to 50 allowlisted non-secret values"
+        },
+        "enabledCategories": {
+          "type": "object",
+          "description": "Map of SecretCategory -> boolean toggles"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "orgTag",
+        "fullJwtRedaction",
+        "entropyThreshold",
+        "customHeaderNames",
+        "customRegexPatterns",
+        "allowlistValues",
+        "enabledCategories",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/vaultSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/VaultSnapshot" },
+      "description": "Pass-3 and server-verified sanitized HAR snapshots for bug reports and team sharing."
+    },
+    "/diffReports/{reportId}": {
+      "schema": { "$ref": "#/entities/DiffReport" },
+      "description": "Server-verified HAR diff summaries and regression history."
+    },
+    "/ruleProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/RuleProfile" },
+      "description": "Owner-scoped synced redaction rule profiles (custom headers, regexes, allowlists)."
+    }
+  }
+}

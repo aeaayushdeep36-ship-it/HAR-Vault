@@ -4,7 +4,7 @@ import type {
   HarEntry,
   LeakGateReport,
   ParseParityReport,
-} from './types';
+} from './types.ts';
 
 export interface BodyParityRecord {
   entryIndex: number;
@@ -15,6 +15,7 @@ export interface BodyParityRecord {
 }
 
 const utf8Decoder = new TextDecoder('utf-8');
+const utf8Encoder = new TextEncoder();
 
 export function decodeBase64ToUtf8(base64: string): string | null {
   try {
@@ -31,7 +32,7 @@ export function decodeBase64ToUtf8(base64: string): string | null {
 }
 
 export function encodeUtf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
+  const bytes = utf8Encoder.encode(text);
   let binary = '';
   const chunkSize = 0x8000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -42,7 +43,8 @@ export function encodeUtf8ToBase64(text: string): string {
 
 export function getMimeEssence(mimeType?: string): string {
   if (!mimeType) return '';
-  return mimeType.split(';')[0].trim().toLowerCase();
+  const semi = mimeType.indexOf(';');
+  return (semi === -1 ? mimeType : mimeType.slice(0, semi)).trim().toLowerCase();
 }
 
 export function classifyStructuredBody(
@@ -71,7 +73,7 @@ export function classifyStructuredBody(
   return null;
 }
 
-function validateStructuredText(
+export function validateStructuredText(
   text: string,
   mode: 'json' | 'ndjson' | 'sse',
 ): { ok: boolean; error?: string } {
@@ -92,7 +94,11 @@ function validateStructuredText(
       for (const line of lines) {
         if (line.startsWith('data:')) {
           const payload = line.slice(5).trim();
-          if (payload && payload !== '[DONE]' && (payload.startsWith('{') || payload.startsWith('[') || payload.startsWith('"'))) {
+          if (
+            payload &&
+            payload !== '[DONE]' &&
+            (payload.startsWith('{') || payload.startsWith('[') || payload.startsWith('"'))
+          ) {
             JSON.parse(payload);
           }
         }
@@ -154,7 +160,7 @@ export function captureJsonParitySnapshot(har: HarDocument): BodyParityRecord[] 
   return records;
 }
 
-function validateDevToolsCompatibility(har: HarDocument): string[] {
+export function validateDevToolsCompatibility(har: HarDocument): string[] {
   const issues: string[] = [];
   if (!har?.log || !Array.isArray(har.log.entries)) {
     issues.push('Missing root log.entries array');
@@ -187,14 +193,48 @@ function validateDevToolsCompatibility(har: HarDocument): string[] {
   return issues;
 }
 
+interface StringLeaf {
+  entryIndex: number;
+  location: string;
+  text: string;
+  isBase64?: boolean;
+  decodedText?: string;
+}
+
+function collectNestedObjectStrings(
+  node: unknown,
+  entryIndex: number,
+  path: string,
+  out: StringLeaf[],
+): void {
+  if (typeof node === 'string') {
+    if (node.length > 0) {
+      out.push({ entryIndex, location: path, text: node });
+    }
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      collectNestedObjectStrings(node[i], entryIndex, `${path}[${i}]`, out);
+    }
+    return;
+  }
+  if (node !== null && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      collectNestedObjectStrings(v, entryIndex, `${path}.${k}`, out);
+    }
+  }
+}
+
 function collectStringLeaves(
   entry: HarEntry,
   entryIndex: number,
-  out: Array<{ entryIndex: number; location: string; text: string; isBase64?: boolean }>,
+  out: StringLeaf[],
+  decodedResponseMap?: Map<number, string>,
 ): void {
-  const push = (location: string, text?: string, isBase64 = false) => {
+  const push = (location: string, text?: string, isBase64 = false, decodedText?: string) => {
     if (text && text.length > 0) {
-      out.push({ entryIndex, location, text, isBase64 });
+      out.push({ entryIndex, location, text, isBase64, decodedText });
     }
   };
 
@@ -209,25 +249,40 @@ function collectStringLeaves(
   entry.response.headers.forEach((h, i) => push(`response.headers[${i}](${h.name})`, h.value));
   entry.response.cookies.forEach((c, i) => push(`response.cookies[${i}](${c.name})`, c.value));
   if (entry.response.content?.text) {
+    const isB64 = entry.response.content.encoding?.toLowerCase() === 'base64';
     push(
       'response.content.text',
       entry.response.content.text,
-      entry.response.content.encoding?.toLowerCase() === 'base64',
+      isB64,
+      isB64 ? decodedResponseMap?.get(entryIndex) : undefined,
     );
   }
   if (entry._webSocketMessages) {
     entry._webSocketMessages.forEach((ws, i) => push(`_webSocketMessages[${i}].data`, ws.data));
   }
+  if (entry._initiator) {
+    collectNestedObjectStrings(entry._initiator, entryIndex, '_initiator', out);
+  }
+}
+
+export interface ParityGatePerfContext {
+  prebuiltAc?: AhoCorasick | null;
+  modifiedBodyKeys?: Set<string>;
+  decodedResponseMap?: Map<number, string>;
 }
 
 export function verifyParseParityAndLeaks(
   snapshot: BodyParityRecord[],
   sanitizedHar: HarDocument,
   secretRawToToken: Record<string, string>,
+  perfContext?: ParityGatePerfContext,
 ): { parseParity: ParseParityReport; leakGate: LeakGateReport } {
   const brokenEntries: ParseParityReport['brokenEntries'] = [];
   let validBefore = 0;
   let validAfter = 0;
+
+  const modifiedBodyKeys = perfContext?.modifiedBodyKeys;
+  const decodedResponseMap = perfContext?.decodedResponseMap;
 
   for (const rec of snapshot) {
     if (!rec.validBefore) continue;
@@ -242,6 +297,12 @@ export function verifyParseParityAndLeaks(
       continue;
     }
 
+    // Fast path: unmodified bodies that were already validated before sanitization remain valid
+    if (modifiedBodyKeys && !modifiedBodyKeys.has(`${rec.entryIndex}:${rec.location}`)) {
+      validAfter++;
+      continue;
+    }
+
     const rawText =
       rec.location === 'request.postData.text'
         ? entry.request.postData?.text
@@ -252,7 +313,14 @@ export function verifyParseParityAndLeaks(
       continue;
     }
 
-    const textToValidate = rec.isBase64 ? decodeBase64ToUtf8(rawText) : rawText;
+    const cachedDecoded =
+      rec.isBase64 && rec.location === 'response.content.text'
+        ? decodedResponseMap?.get(rec.entryIndex)
+        : undefined;
+    const textToValidate = rec.isBase64
+      ? (cachedDecoded ?? decodeBase64ToUtf8(rawText))
+      : rawText;
+
     if (textToValidate === null) {
       brokenEntries.push({
         entryIndex: rec.entryIndex,
@@ -296,16 +364,22 @@ export function verifyParseParityAndLeaks(
   const patterns = Object.keys(secretRawToToken).filter((k) => k.length >= 8);
 
   if (patterns.length > 0) {
-    const ac = new AhoCorasick(patterns);
-    const leaves: Array<{
-      entryIndex: number;
-      location: string;
-      text: string;
-      isBase64?: boolean;
-    }> = [];
+    const ac = perfContext?.prebuiltAc ?? new AhoCorasick(patterns);
+    const leaves: StringLeaf[] = [];
     sanitizedHar.log.entries.forEach((entry, idx) =>
-      collectStringLeaves(entry, idx, leaves),
+      collectStringLeaves(entry, idx, leaves, decodedResponseMap),
     );
+    if (sanitizedHar.log.pages) {
+      sanitizedHar.log.pages.forEach((page, idx) => {
+        if (page.title) {
+          leaves.push({
+            entryIndex: 0,
+            location: `log.pages[${idx}].title`,
+            text: page.title,
+          });
+        }
+      });
+    }
 
     const seenLeakKey = new Set<string>();
     const scanText = (
@@ -339,7 +413,7 @@ export function verifyParseParityAndLeaks(
       }
 
       if (leaf.isBase64) {
-        const decodedB64 = decodeBase64ToUtf8(leaf.text);
+        const decodedB64 = leaf.decodedText ?? decodeBase64ToUtf8(leaf.text);
         if (decodedB64) {
           scanText(leaf.entryIndex, leaf.location, decodedB64, 'base64-decoded');
         }
@@ -354,4 +428,183 @@ export function verifyParseParityAndLeaks(
       passed: residualLeaks.length === 0,
     },
   };
+}
+
+export interface ShardParityLeakSummary {
+  totalJsonBodies: number;
+  validBefore: number;
+  validAfter: number;
+  brokenEntries: ParseParityReport['brokenEntries'];
+  residualLeaks: LeakGateReport['residualLeaks'];
+}
+
+export function verifyShardParityAndLeaks(
+  snapshot: BodyParityRecord[],
+  entriesSlice: HarEntry[],
+  startIndex: number,
+  secretRawToToken: Record<string, string>,
+  perfContext?: ParityGatePerfContext,
+): ShardParityLeakSummary {
+  const brokenEntries: ParseParityReport['brokenEntries'] = [];
+  let validBefore = 0;
+  let validAfter = 0;
+
+  const modifiedBodyKeys = perfContext?.modifiedBodyKeys;
+  const decodedResponseMap = perfContext?.decodedResponseMap;
+
+  for (const rec of snapshot) {
+    if (!rec.validBefore) continue;
+    validBefore++;
+    const localIdx = rec.entryIndex - startIndex;
+    const entry = entriesSlice[localIdx];
+    if (!entry) {
+      brokenEntries.push({
+        entryIndex: rec.entryIndex,
+        location: rec.location,
+        error: 'Entry missing after sanitization',
+      });
+      continue;
+    }
+
+    if (modifiedBodyKeys && !modifiedBodyKeys.has(`${rec.entryIndex}:${rec.location}`)) {
+      validAfter++;
+      continue;
+    }
+
+    const rawText =
+      rec.location === 'request.postData.text'
+        ? entry.request.postData?.text
+        : entry.response.content?.text;
+
+    if (rawText === undefined) {
+      validAfter++;
+      continue;
+    }
+
+    const cachedDecoded =
+      rec.isBase64 && rec.location === 'response.content.text'
+        ? decodedResponseMap?.get(rec.entryIndex)
+        : undefined;
+    const textToValidate = rec.isBase64
+      ? (cachedDecoded ?? decodeBase64ToUtf8(rawText))
+      : rawText;
+
+    if (textToValidate === null) {
+      brokenEntries.push({
+        entryIndex: rec.entryIndex,
+        location: rec.location,
+        error: 'Base64 decode failed after sanitization',
+      });
+      continue;
+    }
+
+    const check = validateStructuredText(textToValidate, rec.mode);
+    if (check.ok) {
+      validAfter++;
+    } else {
+      brokenEntries.push({
+        entryIndex: rec.entryIndex,
+        location: rec.location,
+        error: check.error ?? 'Invalid structured syntax',
+      });
+    }
+  }
+
+  const residualLeaks: LeakGateReport['residualLeaks'] = [];
+  const patterns = Object.keys(secretRawToToken).filter((k) => k.length >= 8);
+
+  if (patterns.length > 0) {
+    const ac = perfContext?.prebuiltAc ?? new AhoCorasick(patterns);
+    const leaves: StringLeaf[] = [];
+    for (let i = 0; i < entriesSlice.length; i++) {
+      collectStringLeaves(entriesSlice[i], startIndex + i, leaves, decodedResponseMap);
+    }
+
+    const seenLeakKey = new Set<string>();
+    const scanText = (
+      entryIndex: number,
+      location: string,
+      text: string,
+      encoding: 'raw' | 'url-decoded' | 'base64-decoded',
+    ) => {
+      const matches = ac.matchInText(text);
+      for (const m of matches) {
+        const matchedToken = secretRawToToken[m.keyword] ?? '<UNKNOWN>';
+        const key = `${entryIndex}:${location}:${matchedToken}:${encoding}`;
+        if (seenLeakKey.has(key)) continue;
+        seenLeakKey.add(key);
+        residualLeaks.push({ entryIndex, location, matchedToken, encoding });
+      }
+    };
+
+    for (const leaf of leaves) {
+      scanText(leaf.entryIndex, leaf.location, leaf.text, 'raw');
+
+      if (leaf.text.includes('%')) {
+        try {
+          const decodedUrl = decodeURIComponent(leaf.text);
+          if (decodedUrl !== leaf.text) {
+            scanText(leaf.entryIndex, leaf.location, decodedUrl, 'url-decoded');
+          }
+        } catch {
+          // Malformed percent-encoding; skip url-decoded pass
+        }
+      }
+
+      if (leaf.isBase64) {
+        const decodedB64 = leaf.decodedText ?? decodeBase64ToUtf8(leaf.text);
+        if (decodedB64) {
+          scanText(leaf.entryIndex, leaf.location, decodedB64, 'base64-decoded');
+        }
+      }
+    }
+  }
+
+  return {
+    totalJsonBodies: snapshot.length,
+    validBefore,
+    validAfter,
+    brokenEntries,
+    residualLeaks,
+  };
+}
+
+export function scanPageTitlesForLeaks(
+  pages: HarDocument['log']['pages'],
+  secretRawToToken: Record<string, string>,
+  prebuiltAc?: AhoCorasick | null,
+): LeakGateReport['residualLeaks'] {
+  const residualLeaks: LeakGateReport['residualLeaks'] = [];
+  if (!pages || pages.length === 0) return residualLeaks;
+  const patterns = Object.keys(secretRawToToken).filter((k) => k.length >= 8);
+  if (patterns.length === 0) return residualLeaks;
+
+  const ac = prebuiltAc ?? new AhoCorasick(patterns);
+  const seenLeakKey = new Set<string>();
+
+  for (let idx = 0; idx < pages.length; idx++) {
+    const title = pages[idx].title;
+    if (!title) continue;
+    const location = `log.pages[${idx}].title`;
+    const scan = (text: string, encoding: 'raw' | 'url-decoded') => {
+      for (const m of ac.matchInText(text)) {
+        const matchedToken = secretRawToToken[m.keyword] ?? '<UNKNOWN>';
+        const key = `0:${location}:${matchedToken}:${encoding}`;
+        if (seenLeakKey.has(key)) continue;
+        seenLeakKey.add(key);
+        residualLeaks.push({ entryIndex: 0, location, matchedToken, encoding });
+      }
+    };
+    scan(title, 'raw');
+    if (title.includes('%')) {
+      try {
+        const decoded = decodeURIComponent(title);
+        if (decoded !== title) scan(decoded, 'url-decoded');
+      } catch {
+        // Ignore malformed percent sequence
+      }
+    }
+  }
+
+  return residualLeaks;
 }

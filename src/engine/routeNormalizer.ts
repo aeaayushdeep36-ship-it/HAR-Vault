@@ -1,3 +1,5 @@
+import { shannonEntropy } from './detectors.ts';
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OBJECT_ID_RE = /^[0-9a-f]{24}$/i;
@@ -7,20 +9,11 @@ const PREFIXED_ID_RE =
 const LOWERCASE_WORD_SLUG_RE = /^[a-z]+(?:-[a-z]+)*$/;
 const LONG_HEX_RE = /^[0-9a-f]{16,}$/i;
 
-function shannonEntropy(input: string): number {
-  if (input.length === 0) return 0;
-  const freq = new Map<string, number>();
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    freq.set(ch, (freq.get(ch) ?? 0) + 1);
-  }
-  let entropy = 0;
-  for (const count of freq.values()) {
-    const p = count / input.length;
-    entropy -= p * Math.log2(p);
-  }
-  return entropy;
-}
+const ROUTE_CACHE_LIMIT = 4096;
+const routeCache = new Map<
+  string,
+  { origin: string; path: string; normalizedPath: string }
+>();
 
 function isHighEntropySlug(segment: string): boolean {
   if (segment.length < 12) return false;
@@ -50,6 +43,9 @@ export function normalizeRoute(rawUrl: string): {
   path: string;
   normalizedPath: string;
 } {
+  const cached = routeCache.get(rawUrl);
+  if (cached) return cached;
+
   let origin = '';
   let path = '/';
 
@@ -70,5 +66,10 @@ export function normalizeRoute(rawUrl: string): {
           .map((seg, idx) => (idx === 0 && seg === '' ? '' : normalizeSegment(seg)))
           .join('/');
 
-  return { origin, path, normalizedPath };
+  const result = { origin, path, normalizedPath };
+  if (routeCache.size >= ROUTE_CACHE_LIMIT) {
+    routeCache.clear();
+  }
+  routeCache.set(rawUrl, result);
+  return result;
 }

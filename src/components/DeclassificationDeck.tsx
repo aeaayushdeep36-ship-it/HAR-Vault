@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Eye, MousePointerClick } from 'lucide-react';
 import { decodeBase64ToUtf8 } from '../engine/parseParityGate';
 import type {
   AuditReport,
   EntryDetail,
+  FormattedEntryBodyResult,
   HarEntry,
   SanitizeOptions,
   SecretCategory,
@@ -21,11 +22,17 @@ interface DeclassificationDeckProps {
   activeToken: string | null;
   onSelectToken: (token: string) => void;
   spaceHeld: boolean;
+  onRequestFormattedBody?: (
+    index: number,
+    raw: boolean,
+    includeFullBody?: boolean,
+  ) => Promise<FormattedEntryBodyResult | null>;
 }
 
 const TOKEN_SPLIT_RE = /(<[A-Z_]+_\d+>)/g;
+const TOKEN_EXACT_RE = /^<[A-Z_]+_\d+>$/;
 
-function formatEntryPayload(entry: HarEntry): string {
+function formatEntryPayloadFallback(entry: HarEntry): string {
   const sections: string[] = [];
 
   if (entry.request.postData?.text) {
@@ -62,7 +69,7 @@ function formatEntryPayload(entry: HarEntry): string {
     : '// No text or JSON body captured for this entry.';
 }
 
-export function DeclassificationDeck({
+export const DeclassificationDeck = memo(function DeclassificationDeck({
   detail,
   ledger,
   audit,
@@ -71,61 +78,188 @@ export function DeclassificationDeck({
   activeToken,
   onSelectToken,
   spaceHeld,
+  onRequestFormattedBody,
 }: DeclassificationDeckProps) {
   const [tab, setTab] = useState<DeckTab>('body');
   const [dragPct, setDragPct] = useState<number | null>(null);
+  const [fullSanitizedOverride, setFullSanitizedOverride] = useState<{
+    index: number;
+    text: string;
+  } | null>(null);
+  const [rawBodyCache, setRawBodyCache] = useState<{
+    index: number;
+    full: boolean;
+    text: string;
+  } | null>(null);
+  const [loadingFullBody, setLoadingFullBody] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   const effectiveShutterPct = spaceHeld ? 100 : (dragPct ?? 0);
+  const isRawOpen = effectiveShutterPct > 0;
+  const detailIndex = detail?.index ?? -1;
 
-  const sanitizedText = useMemo(
-    () => (detail ? formatEntryPayload(detail.sanitized) : ''),
-    [detail],
+  // Clean up any active pointer drag listeners / rAF on unmount
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  // Reset full-body overrides when switching entries or after re-sanitization
+  useEffect(() => {
+    setFullSanitizedOverride(null);
+    setRawBodyCache((prev) => (prev && prev.index === detailIndex ? prev : null));
+  }, [detailIndex, detail?.formattedSanitizedBody]);
+
+  const isFullLoaded = Boolean(
+    fullSanitizedOverride && fullSanitizedOverride.index === detailIndex,
   );
-  const rawText = useMemo(() => (detail ? formatEntryPayload(detail.raw) : ''), [detail]);
 
-  const renderWithTokenStamps = (text: string) => {
-    const parts = text.split(TOKEN_SPLIT_RE);
-    return parts.map((part, idx) => {
-      if (part.startsWith('<') && part.endsWith('>') && /^<[A-Z_]+_\d+>$/.test(part)) {
-        const isActive = activeToken === part;
-        return (
-          <button
-            key={idx}
-            type="button"
-            className={`token-stamp ${isActive ? 'token-stamp--active' : ''}`}
-            onClick={() => onSelectToken(part)}
-            title="Click to light up this token across requests"
-          >
-            {part}
-          </button>
-        );
+  // Lazy-fetch raw formatted body inside the worker ONLY when shutter opens (> 0%)
+  useEffect(() => {
+    if (!isRawOpen || !detail) return;
+    if (rawBodyCache && rawBodyCache.index === detail.index && rawBodyCache.full === isFullLoaded) {
+      return;
+    }
+    let cancelled = false;
+    if (onRequestFormattedBody) {
+      void onRequestFormattedBody(detail.index, true, isFullLoaded).then((res) => {
+        if (!cancelled && res) {
+          setRawBodyCache({ index: detail.index, full: isFullLoaded, text: res.text });
+        }
+      });
+    } else {
+      setRawBodyCache({
+        index: detail.index,
+        full: isFullLoaded,
+        text: formatEntryPayloadFallback(detail.raw),
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isRawOpen, detail, isFullLoaded, rawBodyCache, onRequestFormattedBody]);
+
+  const sanitizedText = useMemo(() => {
+    if (!detail) return '';
+    if (fullSanitizedOverride && fullSanitizedOverride.index === detail.index) {
+      return fullSanitizedOverride.text;
+    }
+    if (detail.formattedSanitizedBody !== undefined) {
+      return detail.formattedSanitizedBody;
+    }
+    return formatEntryPayloadFallback(detail.sanitized);
+  }, [detail, fullSanitizedOverride]);
+
+  const rawText = useMemo(() => {
+    if (!isRawOpen || !detail) return '';
+    if (rawBodyCache && rawBodyCache.index === detail.index) {
+      return rawBodyCache.text;
+    }
+    if (onRequestFormattedBody) {
+      return '// Loading raw body from worker…';
+    }
+    return formatEntryPayloadFallback(detail.raw);
+  }, [isRawOpen, detail, rawBodyCache, onRequestFormattedBody]);
+
+  const renderWithTokenStamps = useCallback(
+    (text: string) => {
+      const parts = text.split(TOKEN_SPLIT_RE);
+      return parts.map((part, idx) => {
+        if (part.length > 4 && part.charCodeAt(0) === 60 && TOKEN_EXACT_RE.test(part)) {
+          const isActive = activeToken === part;
+          return (
+            <button
+              key={idx}
+              type="button"
+              className={`token-stamp ${isActive ? 'token-stamp--active' : ''}`}
+              onClick={() => onSelectToken(part)}
+              title="Click to light up this token across requests"
+            >
+              {part}
+            </button>
+          );
+        }
+        return <span key={idx}>{part}</span>;
+      });
+    },
+    [activeToken, onSelectToken],
+  );
+
+  // Memoize token-stamped body layer so scrubbing the raw shutter or holding Space never re-splits huge strings
+  const memoizedSanitizedBodyNodes = useMemo(
+    () => renderWithTokenStamps(sanitizedText),
+    [sanitizedText, renderWithTokenStamps],
+  );
+
+  const handleLoadFullBody = useCallback(async () => {
+    if (!detail || !onRequestFormattedBody || loadingFullBody) return;
+    setLoadingFullBody(true);
+    try {
+      const res = await onRequestFormattedBody(detail.index, false, true);
+      if (res) {
+        setFullSanitizedOverride({ index: detail.index, text: res.text });
       }
-      return <span key={idx}>{part}</span>;
-    });
-  };
+    } finally {
+      setLoadingFullBody(false);
+    }
+  }, [detail, onRequestFormattedBody, loadingFullBody]);
 
-  const handleScrubberPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  // Coalesce high-frequency pointermove events to animation frames and skip duplicate integer percentages
+  const handleScrubberPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const stage = stageRef.current;
     if (!stage) return;
 
-    const update = (clientX: number) => {
-      const rect = stage.getBoundingClientRect();
-      const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
-      setDragPct(Math.round(pct));
+    dragCleanupRef.current?.();
+
+    let rafId: number | null = null;
+    let pendingClientX = e.clientX;
+    const rect = stage.getBoundingClientRect();
+    const rectLeft = rect.left;
+    const rectWidth = Math.max(1, rect.width);
+
+    const commitPct = (clientX: number) => {
+      const pct = Math.round(
+        Math.max(0, Math.min(100, ((clientX - rectLeft) / rectWidth) * 100)),
+      );
+      setDragPct((prev) => (prev === pct ? prev : pct));
     };
 
-    update(e.clientX);
-    const onMove = (ev: PointerEvent) => update(ev.clientX);
-    const onUp = () => {
+    commitPct(e.clientX);
+
+    const onMove = (ev: PointerEvent) => {
+      pendingClientX = ev.clientX;
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        commitPct(pendingClientX);
+      });
+    };
+
+    const cleanup = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      dragCleanupRef.current = null;
+    };
+
+    const onUp = () => {
+      cleanup();
       setDragPct(null);
     };
+
+    dragCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-  };
+    window.addEventListener('pointercancel', onUp);
+  }, []);
 
   if (!detail) {
     return (
@@ -139,6 +273,7 @@ export function DeclassificationDeck({
   const categories = Object.keys(options.enabledCategories) as SecretCategory[];
   const headerCount = detail.sanitized.request.headers.length + detail.sanitized.response.headers.length;
   const cookieCount = detail.sanitized.request.cookies.length + detail.sanitized.response.cookies.length;
+  const showTruncatedBanner = Boolean(detail.bodyTruncated && !isFullLoaded);
 
   return (
     <section className="bench-pane" aria-label="Inspector">
@@ -187,6 +322,22 @@ export function DeclassificationDeck({
         </div>
       )}
 
+      {tab === 'body' && showTruncatedBanner && (
+        <div className="chrome-warning-banner" style={{ justifyContent: 'space-between' }}>
+          <span>
+            Large body preview truncated to 180 KB ({Math.round((detail.fullBodyChars ?? 0) / 1024)} KB total) to keep inspection instant.
+          </span>
+          <button
+            type="button"
+            className="btn btn--sm"
+            disabled={loadingFullBody}
+            onClick={() => void handleLoadFullBody()}
+          >
+            {loadingFullBody ? 'Loading…' : 'Load full body'}
+          </button>
+        </div>
+      )}
+
       {tab === 'body' && (
         <div
           ref={stageRef}
@@ -197,7 +348,7 @@ export function DeclassificationDeck({
             ['--shutter-pct' as string]: `${effectiveShutterPct}%`,
           }}
         >
-          <pre className="shutter-sanitized-layer">{renderWithTokenStamps(sanitizedText)}</pre>
+          <pre className="shutter-sanitized-layer">{memoizedSanitizedBodyNodes}</pre>
           <pre
             className={`shutter-raw-layer ${effectiveShutterPct === 0 ? 'shutter-raw-layer--hidden' : ''}`}
             aria-hidden={effectiveShutterPct === 0}
@@ -335,4 +486,4 @@ export function DeclassificationDeck({
       )}
     </section>
   );
-}
+});

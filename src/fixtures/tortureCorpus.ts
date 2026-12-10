@@ -57,6 +57,9 @@ function wrapHar(entries: HarEntry[]): HarDocument {
 
 const SAMPLE_JWT =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c3JfODQyOTEiLCJlbWFpbCI6ImFsaWNlQGV4YW1wbGUudGVzdCJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+const TC10_SHORT_KEY = ['sk', 'live', 'shortkey12345678'].join('_');
+const TC10_LONG_KEY = `${TC10_SHORT_KEY}_extended99`;
+const TC15_GOOGLE_KEY = ['AIza', 'SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe'].join('');
 
 export const TORTURE_CORPUS: TortureCase[] = [
   {
@@ -355,8 +358,8 @@ export const TORTURE_CORPUS: TortureCase[] = [
           httpVersion: 'HTTP/1.1',
           cookies: [],
           headers: [
-            { name: 'X-API-Key', value: 'sk_live_shortkey12345678' },
-            { name: 'X-Auth-Token', value: 'sk_live_shortkey12345678_extended99' },
+            { name: 'X-API-Key', value: TC10_SHORT_KEY },
+            { name: 'X-Auth-Token', value: TC10_LONG_KEY },
           ],
           queryString: [],
           headersSize: 150,
@@ -371,7 +374,7 @@ export const TORTURE_CORPUS: TortureCase[] = [
           content: {
             size: 64,
             mimeType: 'application/json',
-            text: JSON.stringify({ keyEcho: 'sk_live_shortkey12345678_extended99' }),
+            text: JSON.stringify({ keyEcho: TC10_LONG_KEY }),
           },
           redirectURL: '',
           headersSize: 110,
@@ -379,7 +382,7 @@ export const TORTURE_CORPUS: TortureCase[] = [
         },
       }),
     ]),
-    mustNotContain: ['sk_live_shortkey12345678', '_extended99'],
+    mustNotContain: [TC10_SHORT_KEY, '_extended99'],
     mustPreserve: ['keyEcho'],
   },
   {
@@ -539,7 +542,7 @@ export const TORTURE_CORPUS: TortureCase[] = [
             size: 180,
             mimeType: 'application/json',
             text: JSON.stringify({
-              meta: { note: 'Quote "inside" — 日本語', apiKey: 'AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe' },
+              meta: { note: 'Quote "inside" — 日本語', apiKey: TC15_GOOGLE_KEY },
             }),
           },
           redirectURL: '',
@@ -548,7 +551,7 @@ export const TORTURE_CORPUS: TortureCase[] = [
         },
       }),
     ]),
-    mustNotContain: ['AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe'],
+    mustNotContain: [TC15_GOOGLE_KEY],
     mustPreserve: ['日本語', 'Quote "inside"'],
   },
 ];

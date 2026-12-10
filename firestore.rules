@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedOwner(ownerId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && ownerId == request.auth.uid;
+    }
+
+    function isValidVisibility(v) {
+      return v is string && (v == 'private' || v == 'shared');
+    }
+
+    function isHex64(s) {
+      return s is string && s.size() == 64 && s.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidVaultSnapshot(d) {
+      return d.keys().hasAll([
+          'ownerId', 'ownerName', 'fileName', 'entryCount', 'totalSecretsRedacted',
+          'uniqueSecrets', 'parseParityPercent', 'residualLeaks', 'sha256',
+          'attestation', 'visibility', 'shareNote', 'sanitizedEntriesPreview',
+          'ledgerSummary', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'ownerName', 'fileName', 'entryCount', 'totalSecretsRedacted',
+          'uniqueSecrets', 'parseParityPercent', 'residualLeaks', 'sha256',
+          'attestation', 'visibility', 'shareNote', 'sanitizedEntriesPreview',
+          'ledgerSummary', 'createdAt', 'updatedAt'
+        ])
+        && isVerifiedOwner(d.ownerId)
+        && d.ownerName is string && d.ownerName.size() >= 1 && d.ownerName.size() <= 80
+        && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 200
+        && d.entryCount is int && d.entryCount >= 0
+        && d.totalSecretsRedacted is int && d.totalSecretsRedacted >= 0
+        && d.uniqueSecrets is int && d.uniqueSecrets >= 0
+        && d.parseParityPercent == 100
+        && d.residualLeaks == 0
+        && isHex64(d.sha256)
+        && isHex64(d.attestation)
+        && isValidVisibility(d.visibility)
+        && d.shareNote is string && d.shareNote.size() <= 400
+        && d.sanitizedEntriesPreview is list && d.sanitizedEntriesPreview.size() <= 100
+        && d.ledgerSummary is list && d.ledgerSummary.size() <= 50;
+    }
+
+    function isValidDiffReport(d) {
+      return d.keys().hasAll([
+          'ownerId', 'ownerName', 'fileNameA', 'fileNameB', 'matchedCount',
+          'onlyACount', 'onlyBCount', 'statusRegressions', 'volatileIgnored',
+          'sha256', 'attestation', 'visibility', 'releaseTag', 'itemsPreview',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'ownerName', 'fileNameA', 'fileNameB', 'matchedCount',
+          'onlyACount', 'onlyBCount', 'statusRegressions', 'volatileIgnored',
+          'sha256', 'attestation', 'visibility', 'releaseTag', 'itemsPreview',
+          'createdAt', 'updatedAt'
+        ])
+        && isVerifiedOwner(d.ownerId)
+        && d.ownerName is string && d.ownerName.size() >= 1 && d.ownerName.size() <= 80
+        && d.fileNameA is string && d.fileNameA.size() >= 1 && d.fileNameA.size() <= 200
+        && d.fileNameB is string && d.fileNameB.size() >= 1 && d.fileNameB.size() <= 200
+        && d.matchedCount is int && d.matchedCount >= 0
+        && d.onlyACount is int && d.onlyACount >= 0
+        && d.onlyBCount is int && d.onlyBCount >= 0
+        && d.statusRegressions is int && d.statusRegressions >= 0
+        && d.volatileIgnored is bool
+        && isHex64(d.sha256)
+        && isHex64(d.attestation)
+        && isValidVisibility(d.visibility)
+        && d.releaseTag is string && d.releaseTag.size() <= 100
+        && d.itemsPreview is list && d.itemsPreview.size() <= 100;
+    }
+
+    function isValidRuleProfile(d) {
+      return d.keys().hasAll([
+          'ownerId', 'name', 'orgTag', 'fullJwtRedaction', 'entropyThreshold',
+          'customHeaderNames', 'customRegexPatterns', 'allowlistValues',
+          'enabledCategories', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'name', 'orgTag', 'fullJwtRedaction', 'entropyThreshold',
+          'customHeaderNames', 'customRegexPatterns', 'allowlistValues',
+          'enabledCategories', 'createdAt', 'updatedAt'
+        ])
+        && isVerifiedOwner(d.ownerId)
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.orgTag is string && d.orgTag.size() <= 64
+        && d.fullJwtRedaction is bool
+        && d.entropyThreshold is number && d.entropyThreshold >= 2.0 && d.entropyThreshold <= 6.0
+        && d.customHeaderNames is list && d.customHeaderNames.size() <= 30
+        && d.customRegexPatterns is list && d.customRegexPatterns.size() <= 20
+        && d.allowlistValues is list && d.allowlistValues.size() <= 50
+        && d.enabledCategories is map;
+    }
+
+    match /vaultSnapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId)
+        && (resource.data.visibility == 'shared'
+          || (request.auth != null && resource.data.ownerId == request.auth.uid));
+      allow list: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(snapshotId)
+        && isValidVaultSnapshot(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(snapshotId)
+        && isValidVaultSnapshot(request.resource.data)
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visibility', 'shareNote', 'updatedAt'])
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.sha256 == resource.data.sha256
+        && request.resource.data.attestation == resource.data.attestation
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(snapshotId)
+        && request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /diffReports/{reportId} {
+      allow get: if isValidId(reportId)
+        && (resource.data.visibility == 'shared'
+          || (request.auth != null && resource.data.ownerId == request.auth.uid));
+      allow list: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(reportId)
+        && isValidDiffReport(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(reportId)
+        && isValidDiffReport(request.resource.data)
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visibility', 'releaseTag', 'updatedAt'])
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.sha256 == resource.data.sha256
+        && request.resource.data.attestation == resource.data.attestation
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(reportId)
+        && request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /ruleProfiles/{profileId} {
+      allow get: if isValidId(profileId)
+        && request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+      allow list: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(profileId)
+        && isValidRuleProfile(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(profileId)
+        && isValidRuleProfile(request.resource.data)
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'orgTag', 'fullJwtRedaction', 'entropyThreshold',
+          'customHeaderNames', 'customRegexPatterns', 'allowlistValues',
+          'enabledCategories', 'updatedAt'
+        ])
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(profileId)
+        && request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}
