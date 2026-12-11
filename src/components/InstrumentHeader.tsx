@@ -16,29 +16,38 @@ interface InstrumentHeaderProps {
   onResetHome: () => void;
 }
 
-export function BrandMark({ size = 26 }: { size?: number }) {
+export function BrandLockup({ size = 'header' }: { size?: 'header' | 'workbench' | 'footer' }) {
+  const [markFailed, setMarkFailed] = useState(false);
+  const [wordmarkFailed, setWordmarkFailed] = useState(false);
+
+  if (markFailed && wordmarkFailed) {
+    return <span className="brand-name">HAR Vault</span>;
+  }
+
   return (
-    <svg
-      className="brand-mark"
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      aria-hidden="true"
-    >
-      <rect width="32" height="32" rx="6" fill="#171717" />
-      <rect
-        x="1"
-        y="1"
-        width="30"
-        height="30"
-        rx="5"
-        fill="none"
-        stroke="rgba(255,255,255,0.22)"
-        strokeWidth="1.5"
-      />
-      <path d="M9 8v16M23 8v16M9 16h14" stroke="#F5F5F5" strokeWidth="2.5" strokeLinecap="square" />
-      <rect x="13.5" y="13" width="5" height="6" fill="#F87171" />
-    </svg>
+    <span className={`brand-lockup-group brand-lockup-group--${size}`}>
+      {!markFailed && (
+        <img
+          src="/assets/aistudio/image_10fd930e.png"
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="brand-mark-img"
+          onError={() => setMarkFailed(true)}
+        />
+      )}
+      {!wordmarkFailed ? (
+        <img
+          src="/assets/aistudio/image_42e3b2b5.png"
+          alt="HAR Vault"
+          referrerPolicy="no-referrer"
+          className="brand-wordmark-img"
+          onError={() => setWordmarkFailed(true)}
+        />
+      ) : (
+        <span className="brand-name">HAR Vault</span>
+      )}
+    </span>
   );
 }
 
@@ -108,10 +117,10 @@ export function InstrumentHeader({
           type="button"
           className="brand-plate"
           onClick={onResetHome}
-          title="Back to HarVault home"
+          aria-label="HarVault home"
+          title="Back to HAR Vault home"
         >
-          <BrandMark />
-          <span className="brand-name">HarVault</span>
+          <BrandLockup size={isWorkbench ? 'workbench' : 'header'} />
         </button>
 
         <nav className="mode-switch" role="tablist" aria-label="Workbench mode">

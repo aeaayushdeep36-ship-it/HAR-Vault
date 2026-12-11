@@ -14,7 +14,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import type { WorkerProgress } from '../engine/types';
-import { BrandMark } from './InstrumentHeader';
+import { BrandLockup } from './InstrumentHeader';
 
 interface CalibrationBayProps {
   onLoadSingleFile: (file: File) => void;
@@ -744,12 +744,7 @@ export function CalibrationBay({
       <footer className="site-footer">
         <div className="site-footer__inner">
           <div className="site-footer__brand">
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-              <BrandMark size={20} />
-              <span className="brand-name" style={{ fontSize: 16 }}>
-                HarVault
-              </span>
-            </div>
+            <BrandLockup size="footer" />
             <p className="site-footer__note">
               Client-side HAR 1.2 sanitizer, differential regression workbench, and zero-knowledge
               vault.
