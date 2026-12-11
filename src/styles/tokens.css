@@ -1,67 +1,64 @@
-/* HarVault — Editorial Light-Mode Design System
-   Clean white & soft stone surfaces, tactile buttons, smooth cubic-bezier transitions,
-   Bricolage Grotesque + IBM Plex Sans + IBM Plex Mono. */
+/* HarVault — Curated Dark Editorial Design System
+   Near-black canvas (#080808), elevated #141414/#171717 surfaces, 1px hairline borders,
+   high-contrast white primary CTAs, Bricolage Grotesque + Outfit + IBM Plex Mono. */
 
 :root {
   --font-display: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-ui: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ui: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* 60% Crisp Light Canvas */
-  --bg-0: #f7f8fa;
-  --bg-1: #ffffff;
-  --bg-2: #f0f2f6;
-  --bg-3: #e6eaf0;
-  --bg-4: #dce1ea;
+  /* 60% Primary Dark Canvas & Elevated Surfaces */
+  --bg-0: #080808;
+  --bg-1: #121212;
+  --bg-2: #171717;
+  --bg-3: #1f1f1f;
+  --bg-4: #262626;
 
-  /* 30% Structural Borders & Dividers */
-  --line-1: #e2e6ed;
-  --line-2: #c9d1dc;
-  --line-3: #9aa5b5;
-  --line-ink: #0f141a;
+  /* 30% Hairline Structural Borders */
+  --line-1: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.13);
+  --line-3: rgba(255, 255, 255, 0.24);
+  --line-ink: #f5f5f5;
 
-  /* Ink Hierarchy (WCAG AA >= 4.5:1) */
-  --text-1: #0f141a;
-  --text-2: #3c4757;
-  --text-3: #5f6c7d;
-  --text-inverse: #ffffff;
+  /* Ink Hierarchy (WCAG AA/AAA on #080808 & #141414) */
+  --text-1: #f5f5f5;
+  --text-2: #b4bac4;
+  --text-3: #8c93a0;
+  --text-inverse: #0a0a0a;
 
-  /* 10% High-Intent Semantic Colors */
-  --ink-primary: #0f141a;
-  --ink-primary-hover: #242f3d;
+  /* 10% High-Contrast Primary CTA */
+  --ink-primary: #ffffff;
+  --ink-primary-hover: #e5e7eb;
 
-  /* Verified / Pass / 2xx */
-  --mint: #0c6e49;
-  --mint-hover: #095739;
-  --mint-bg: #eaf6f0;
-  --mint-line: #a7d9c2;
+  /* Semantic Status Colors (Optical dark-mode tuning, paired with explicit labels) */
+  --mint: #34d399;
+  --mint-hover: #10b981;
+  --mint-bg: rgba(52, 211, 153, 0.1);
+  --mint-line: rgba(52, 211, 153, 0.28);
 
-  /* Leak / Regression / Raw Secret */
-  --coral: #c9351e;
-  --coral-bg: #fdf1ee;
-  --coral-line: #eeb8ae;
+  --coral: #f87171;
+  --coral-bg: rgba(248, 113, 113, 0.11);
+  --coral-line: rgba(248, 113, 113, 0.3);
 
-  /* Correlated Pseudonym Tokens & Interactive Focus */
-  --sky: #1d56b8;
-  --sky-bg: #edf3fe;
-  --sky-line: #b6cef7;
+  --sky: #60a5fa;
+  --sky-bg: rgba(96, 165, 250, 0.12);
+  --sky-line: rgba(96, 165, 250, 0.3);
 
-  /* Caution / 4xx / Modified Diff */
-  --amber: #945600;
-  --amber-bg: #fcf6e8;
-  --amber-line: #e8cc8f;
+  --amber: #fbbf24;
+  --amber-bg: rgba(251, 191, 36, 0.11);
+  --amber-line: rgba(251, 191, 36, 0.28);
 
-  /* Crisp Tactile Radii (Strictly <= 8px; never rounded-xl/2xl or 999px pills) */
+  /* Consistent Editorial Radii */
   --radius-xs: 4px;
   --radius-sm: 6px;
-  --radius-md: 7px;
-  --radius-lg: 8px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
 
-  /* Smooth Settling Transitions (Zero bounce, zero layout animation) */
+  /* Smooth Settling Transitions (<= 200ms routine, compositor-only) */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 150ms;
-  --dur-med: 240ms;
-  --dur-wipe: 380ms;
+  --dur-med: 220ms;
+  --dur-wipe: 340ms;
 }
 
 *,
@@ -77,19 +74,20 @@ body,
   padding: 0;
   min-height: 100%;
   width: 100%;
-  background: var(--bg-1);
+  background: var(--bg-0);
   color: var(--text-1);
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.55;
-  color-scheme: light;
+  letter-spacing: 0.005em;
+  color-scheme: dark;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 ::selection {
-  background: var(--sky-bg);
-  color: var(--text-1);
+  background: rgba(96, 165, 250, 0.28);
+  color: #ffffff;
 }
 
 button,
@@ -116,21 +114,22 @@ a:focus-visible,
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--line-2) var(--bg-0);
+  scrollbar-color: #2e2e2e #0b0b0b;
 }
 ::-webkit-scrollbar {
   width: 9px;
   height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--bg-0);
+  background: #0b0b0b;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--line-2);
-  border: 2px solid var(--bg-0);
+  background: #2b2b2b;
+  border: 2px solid #0b0b0b;
+  border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--line-3);
+  background: #404040;
 }
 
 .telemetry {
@@ -141,25 +140,25 @@ a:focus-visible,
 
 .eyebrow {
   font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--text-3);
 }
 
-/* ───────── Natural Tactile Website & Workbench Buttons ───────── */
+/* ───────── High-Contrast Editorial Buttons ───────── */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 16px;
-  background: var(--bg-1);
+  height: 40px;
+  padding: 0 18px;
+  background: var(--bg-2);
   color: var(--text-1);
   border: 1px solid var(--line-2);
   border-radius: var(--radius-md);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -171,28 +170,32 @@ a:focus-visible,
     transform 100ms var(--ease-out);
 }
 .btn:hover:not(:disabled) {
-  background: var(--bg-0);
-  border-color: var(--line-ink);
+  background: var(--bg-3);
+  border-color: var(--line-3);
 }
 .btn:active:not(:disabled) {
   transform: scale(0.985);
 }
 .btn:disabled {
-  opacity: 0.48;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 .btn--lg {
-  height: 44px;
+  height: 46px;
   padding: 0 22px;
-  font-size: 14px;
+  font-size: 14.5px;
   gap: 9px;
   border-radius: var(--radius-md);
 }
 
+.btn--full {
+  width: 100%;
+}
+
 .btn--sm {
-  height: 30px;
-  padding: 0 11px;
+  height: 32px;
+  padding: 0 12px;
   font-size: 12px;
   gap: 6px;
   border-radius: var(--radius-sm);
@@ -209,17 +212,6 @@ a:focus-visible,
   color: var(--text-inverse);
 }
 
-.btn--accent {
-  background: var(--sky);
-  border-color: var(--sky);
-  color: var(--text-inverse);
-}
-.btn--accent:hover:not(:disabled) {
-  background: #164496;
-  border-color: #164496;
-  color: var(--text-inverse);
-}
-
 .btn--ghost {
   background: transparent;
   border-color: transparent;
@@ -233,20 +225,19 @@ a:focus-visible,
 
 .btn[aria-pressed='true'] {
   background: var(--sky-bg);
-  border-color: var(--sky);
+  border-color: var(--sky-line);
   color: var(--sky);
 }
 
 .btn--locked,
 .btn--locked:hover:not(:disabled) {
-  background: var(--bg-0);
+  background: var(--bg-1);
   border: 1px dashed var(--line-2);
-  color: var(--text-2);
+  color: var(--text-3);
   cursor: not-allowed;
-  opacity: 0.8;
+  opacity: 0.78;
 }
 
-/* Smooth horizontal arrow micro-nudge inside buttons (zero translateY lift) */
 .btn .btn-arrow {
   transition: transform var(--dur-fast) var(--ease-out);
 }
@@ -267,7 +258,7 @@ a:focus-visible,
   font-weight: 600;
   line-height: 1;
   color: var(--text-2);
-  background: var(--bg-1);
+  background: var(--bg-2);
   border: 1px solid var(--line-2);
   border-radius: var(--radius-xs);
 }
@@ -312,7 +303,7 @@ a:focus-visible,
     transform 100ms var(--ease-out);
 }
 .token-stamp:hover {
-  background: #dbe8fd;
+  background: rgba(96, 165, 250, 0.22);
   border-color: var(--sky);
 }
 .token-stamp:active {
@@ -320,21 +311,21 @@ a:focus-visible,
 }
 .token-stamp--active {
   background: var(--sky);
-  color: var(--text-inverse);
+  color: #080808;
   border-color: var(--sky);
 }
 .token-stamp--active:hover {
-  background: #164496;
-  border-color: #164496;
-  color: var(--text-inverse);
+  background: #93c5fd;
+  border-color: #93c5fd;
+  color: #080808;
 }
 
-/* Raw-Reveal Forensic Proofing Shutter */
+/* Raw-Reveal Forensic Proofing Shutter (Dark Mode) */
 .shutter-stage {
   position: relative;
   display: grid;
   overflow: auto;
-  background: var(--bg-1);
+  background: var(--bg-0);
 }
 .shutter-sanitized-layer,
 .shutter-raw-layer {
@@ -353,8 +344,8 @@ a:focus-visible,
   color: var(--text-1);
 }
 .shutter-raw-layer {
-  background: var(--coral-bg);
-  color: #6b1509;
+  background: #1b0d0e;
+  color: #fecaca;
   clip-path: inset(0 calc(100% - var(--shutter-pct, 0%)) 0 0);
   will-change: clip-path;
   pointer-events: none;
@@ -394,10 +385,10 @@ a:focus-visible,
   margin-left: 2px;
   padding: 2px 7px;
   background: var(--coral);
-  color: var(--text-inverse);
+  color: #080808;
   font-family: var(--font-mono);
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.06em;
   border-radius: var(--radius-xs);
   white-space: nowrap;

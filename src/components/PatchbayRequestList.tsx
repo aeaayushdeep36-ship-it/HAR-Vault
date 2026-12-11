@@ -18,7 +18,7 @@ interface PatchbayRequestListProps {
 }
 
 const ROW_H = 36;
-const RAIL_COLORS = ['#1954A6', '#0D6946', '#8F5400', '#B0254F'];
+const RAIL_COLORS = ['#60A5FA', '#34D399', '#FBBF24', '#F472B6'];
 
 function statusClass(status: number): string {
   if (status >= 500) return 'status--5xx';

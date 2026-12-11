@@ -25,10 +25,19 @@ export function BrandMark({ size = 26 }: { size?: number }) {
       viewBox="0 0 32 32"
       aria-hidden="true"
     >
-      <rect width="32" height="32" rx="4" fill="#FFFFFF" />
-      <rect x="1" y="1" width="30" height="30" rx="3" fill="none" stroke="#0F141A" strokeWidth="2" />
-      <path d="M9 8v16M23 8v16M9 16h14" stroke="#0F141A" strokeWidth="2.6" strokeLinecap="square" />
-      <rect x="13.5" y="13" width="5" height="6" fill="#C9351E" />
+      <rect width="32" height="32" rx="6" fill="#171717" />
+      <rect
+        x="1"
+        y="1"
+        width="30"
+        height="30"
+        rx="5"
+        fill="none"
+        stroke="rgba(255,255,255,0.22)"
+        strokeWidth="1.5"
+      />
+      <path d="M9 8v16M23 8v16M9 16h14" stroke="#F5F5F5" strokeWidth="2.5" strokeLinecap="square" />
+      <rect x="13.5" y="13" width="5" height="6" fill="#F87171" />
     </svg>
   );
 }
