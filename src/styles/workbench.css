@@ -1603,3 +1603,264 @@
     padding: 0 18px;
   }
 }
+
+
+/* ───────── Page Transitions, Animations & Loading Surfaces ───────── */
+@keyframes hvViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hvPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hvFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hvSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hvShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes hvIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.hv-spin {
+  animation: hvSpin 0.85s linear infinite;
+}
+
+.calibration-bay,
+.split-bench,
+.diff-bench,
+.empty-bench-folio,
+.vault-workspace,
+.torture-bench {
+  animation: hvViewEnter 240ms var(--ease-out) both;
+}
+
+.telemetry-bar,
+.vault-shared-banner,
+.vault-publish-band {
+  animation: hvPanelEnter 200ms var(--ease-out) both;
+}
+
+.deck-body,
+.diff-detail-scroll,
+.vault-profiles-grid {
+  animation: hvPanelEnter 180ms var(--ease-out) both;
+}
+
+.mode-switch__btn {
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.mode-switch__btn:active {
+  transform: scale(0.98);
+}
+
+.patchbay-row,
+.diff-row,
+.token-stamp,
+.demo-card,
+.utility-card {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+/* Loading Bench (Full-page Suspense, Worker Overlay, Inline Detail Loading) */
+.loading-bench {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px;
+  animation: hvFadeIn 180ms var(--ease-out) both;
+}
+
+.loading-bench--page {
+  flex: 1;
+  min-height: 360px;
+  height: 100%;
+  background: var(--bg-0);
+}
+
+.loading-bench--overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(8, 8, 8, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.loading-bench--inline {
+  min-height: 180px;
+  width: 100%;
+  padding: 20px;
+}
+
+.loading-bench__card {
+  width: min(480px, 100%);
+  padding: 22px 24px;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: hvPanelEnter 220ms var(--ease-out) both;
+}
+
+.loading-bench__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.loading-bench__spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--sky-bg);
+  border: 1px solid var(--sky-line);
+  color: var(--sky);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.loading-bench__titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.loading-bench__title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  letter-spacing: -0.01em;
+}
+
+.loading-bench__subtitle {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loading-bench__bar {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--bg-3);
+  overflow: hidden;
+}
+
+.loading-bench__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--sky), var(--mint));
+  transition: width 160ms var(--ease-out);
+}
+
+.loading-bench__bar-indeterminate {
+  height: 100%;
+  width: 36%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--sky), var(--mint), transparent);
+  animation: hvIndeterminate 1.2s ease-in-out infinite;
+}
+
+.loading-bench__skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.loading-skeleton-line {
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--bg-2) 0%,
+    var(--bg-3) 45%,
+    var(--bg-2) 90%
+  );
+  background-size: 200% 100%;
+  animation: hvShimmer 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calibration-bay,
+  .split-bench,
+  .diff-bench,
+  .empty-bench-folio,
+  .vault-workspace,
+  .torture-bench,
+  .telemetry-bar,
+  .vault-shared-banner,
+  .vault-publish-band,
+  .deck-body,
+  .diff-detail-scroll,
+  .vault-profiles-grid,
+  .loading-bench,
+  .loading-bench__card {
+    animation: none !important;
+  }
+  .hv-spin,
+  .loading-bench__bar-indeterminate,
+  .loading-skeleton-line {
+    animation: none !important;
+  }
+}

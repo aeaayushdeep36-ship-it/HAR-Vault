@@ -4,12 +4,21 @@ import type { TortureCaseResult } from '../engine/types';
 interface TortureRunnerModalProps {
   results: TortureCaseResult[] | null;
   isRunning: boolean;
+  runCount?: number;
   onRun: () => void;
 }
 
-export function TortureRunnerModal({ results, isRunning, onRun }: TortureRunnerModalProps) {
+export function TortureRunnerModal({
+  results,
+  isRunning,
+  runCount = 0,
+  onRun,
+}: TortureRunnerModalProps) {
   const v1PassCount = results ? results.filter((r) => r.v1Passed).length : 0;
   const v2PassCount = results ? results.filter((r) => r.v2Passed).length : 0;
+  const totalDurationMs = results
+    ? results.reduce((sum, r) => sum + r.durationMs, 0)
+    : 0;
 
   return (
     <main className="torture-bench">
@@ -21,7 +30,7 @@ export function TortureRunnerModal({ results, isRunning, onRun }: TortureRunnerM
               15 real-world edge cases · Multiplex #165/#181/#183 · cloudflare #49/#44/#34
             </span>
           </div>
-          {results && (
+          {results && !isRunning && (
             <>
               <div className="telemetry-stat">
                 <span className="telemetry-stat__label">v1 naive regex</span>
@@ -35,6 +44,14 @@ export function TortureRunnerModal({ results, isRunning, onRun }: TortureRunnerM
                   {v2PassCount}/{results.length}
                 </span>
               </div>
+              {runCount > 0 && (
+                <div className="telemetry-stat">
+                  <span className="telemetry-stat__label">Worker run</span>
+                  <span className="telemetry-stat__val telemetry">
+                    #{runCount} · {totalDurationMs.toFixed(1)}ms
+                  </span>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -60,12 +77,20 @@ export function TortureRunnerModal({ results, isRunning, onRun }: TortureRunnerM
                 </tr>
               </thead>
               <tbody>
-                {!results ? (
-                  <tr>
-                    <td colSpan={6} className="empty-note">
-                      Running the torture suite in an isolated Web Worker…
-                    </td>
-                  </tr>
+                {isRunning || !results ? (
+                  Array.from({ length: 6 }, (_, idx) => (
+                    <tr key={`skeleton-${idx}`}>
+                      <td><div className="loading-skeleton-line" style={{ width: '52px' }} /></td>
+                      <td><div className="loading-skeleton-line" style={{ width: '88px' }} /></td>
+                      <td>
+                        <div className="loading-skeleton-line" style={{ width: `${72 - idx * 6}%`, marginBottom: 6 }} />
+                        <div className="loading-skeleton-line" style={{ width: `${55 - idx * 4}%`, height: 8 }} />
+                      </td>
+                      <td><div className="loading-skeleton-line" style={{ width: '64px' }} /></td>
+                      <td><div className="loading-skeleton-line" style={{ width: '64px' }} /></td>
+                      <td><div className="loading-skeleton-line" style={{ width: '40px' }} /></td>
+                    </tr>
+                  ))
                 ) : (
                   results.map((r) => (
                     <tr key={r.id}>

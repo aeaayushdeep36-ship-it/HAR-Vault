@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowRight, GitCompareArrows, Upload } from 'lucide-react';
 import type { DiffSessionSummary, HarDiffDetail } from '../engine/types';
+import { LoadingBench } from './LoadingBench';
 import { computeButterflyLayout } from './perfHelpers';
 
 const DIFF_ROW_H = 38;
@@ -273,9 +274,18 @@ export const DiffBench = memo(function DiffBench({
         <section className="bench-pane" aria-label="Diff detail inspector">
           <div className="pane-scroll">
             {!detail ? (
-              <div className="empty-note">Select a matched route to inspect header and body deltas.</div>
+              selectedId ? (
+                <LoadingBench
+                  variant="inline"
+                  title="Computing AST Diff"
+                  subtitle="Aligning headers, query params, and JSON payloads…"
+                  skeletonRows={4}
+                />
+              ) : (
+                <div className="empty-note">Select a matched route to inspect header and body deltas.</div>
+              )
             ) : (
-              <div className="diff-detail">
+              <div key={detail.id} className="diff-detail">
                 <div className="diff-detail__head">
                   <strong className="telemetry" style={{ fontSize: 13 }}>
                     {detail.method} {detail.normalizedPath}

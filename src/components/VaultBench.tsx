@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
+import { LoadingBench } from './LoadingBench';
 import type {
   DiffSessionSummary,
   HarDocument,
@@ -90,12 +91,12 @@ export const VaultBench = memo(function VaultBench({
   // Publish form states
   const [shareNote, setShareNote] = useState('');
   const [snapVis, setSnapVis] = useState<VaultVisibility>('shared');
-  const [releaseTag, setReleaseTag] = useState('v2.14.0-rc1');
+  const [releaseTag, setReleaseTag] = useState('');
   const [diffVis, setDiffVis] = useState<VaultVisibility>('shared');
 
   // Rule profile editor form states
-  const [profileName, setProfileName] = useState('Org Default Policy');
-  const [orgTag, setOrgTag] = useState('platform-eng');
+  const [profileName, setProfileName] = useState('');
+  const [orgTag, setOrgTag] = useState('');
   const [headersInput, setHeadersInput] = useState(options.customHeaderNames.join(', '));
   const [regexInput, setRegexInput] = useState((options.customRegexPatterns ?? []).join('\n'));
   const [allowlistInput, setAllowlistInput] = useState((options.allowlistValues ?? []).join(', '));
@@ -103,7 +104,9 @@ export const VaultBench = memo(function VaultBench({
   useEffect(() => {
     let cancelled = false;
     void fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) =>
+        r.ok && r.headers.get('content-type')?.includes('application/json') ? r.json() : null,
+      )
       .then((data: { ok?: boolean } | null) => {
         if (!cancelled) setApiStatus(data?.ok ? 'online' : 'offline');
       })
@@ -258,8 +261,19 @@ export const VaultBench = memo(function VaultBench({
       session.audit.leakGate.passed,
   );
 
+  if (!authReady) {
+    return (
+      <LoadingBench
+        variant="page"
+        title="Connecting Cloud Vault"
+        subtitle="Checking Firebase authentication state…"
+        skeletonRows={4}
+      />
+    );
+  }
+
   return (
-    <div className="diff-shell">
+    <div className="diff-shell vault-workspace">
       <div className="butterfly-bar">
         <div className="telemetry-strip">
           <div className="telemetry-stat">
